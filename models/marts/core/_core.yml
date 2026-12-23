@@ -714,9 +714,9 @@ models:
         description: 'Last inning played.'
       - name: venue_id
         data_type: int64
-        description: 'Ballpark.'
-        constraints: [{type: not_null}]
+        description: 'Ballpark. Empty for a few exhibition games abroad, for which MLB gives none.'
         data_tests:
+          - not_null: {config: {where: "game_type not in ('E', 'S')"}}
           - relationships: {arguments: {to: ref('dim_venue'), field: venue_id}}
 
   - name: dim_venue

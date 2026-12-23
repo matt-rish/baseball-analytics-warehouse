@@ -193,4 +193,4 @@ def _gap_warnings(
 
 
 def _ids(table: pa.Table, column: str) -> set[int]:
-    return set(table.column(column).to_pylist())
+    return {value for value in table.column(column).to_pylist() if value is not None}

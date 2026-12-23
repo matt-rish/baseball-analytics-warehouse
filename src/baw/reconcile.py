@@ -339,7 +339,7 @@ def _check_references(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckR
         select distinct g.venue_id as id
         from {tables["games"]} as g
         left join {tables["venues"]} as r on r.venue_id = g.venue_id
-        where r.venue_id is null
+        where g.venue_id is not null and r.venue_id is null
     """)
     problems = [
         *(f"player {row['id']}" for row in missing_players),

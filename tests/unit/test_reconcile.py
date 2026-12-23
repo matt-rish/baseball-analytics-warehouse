@@ -373,6 +373,12 @@ def test_partly_missing_preseason_game_only_warns(run: Run) -> None:
     assert run.problems()["game_completeness"].status is Status.WARNED
 
 
+def test_game_without_a_venue_id_is_complete(run: Run) -> None:
+    run.change("update {table} set venue_id = null", "games")
+
+    assert run.problems() == {}
+
+
 def test_cancelled_game_needs_no_pitches(run: Run) -> None:
     run.change("insert into {table} (game_pk, status_code) values (7, 'C')", "games")
 

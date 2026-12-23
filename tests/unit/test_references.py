@@ -77,6 +77,12 @@ def test_team_without_a_league_or_division(missing: dict[str, Any]) -> None:
     assert row["division_name"] is None
 
 
+def test_game_without_a_venue_id() -> None:
+    [row] = games_table([game(venue={"link": "/api/v1/venues/null"})], *APRIL).to_pylist()
+
+    assert row["venue_id"] is None
+
+
 def test_player_with_only_a_name() -> None:
     [row] = players_table([{"id": 1, "fullName": "New Player"}]).to_pylist()
 

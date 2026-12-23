@@ -37,6 +37,7 @@ class FakeGame:
     home_hits: int = 0
     plate_appearances: list[list[dict[str, str]]] = field(default_factory=list)
     is_cancelled: bool = False
+    has_venue: bool = True
 
     def listings(self) -> list[dict[str, Any]]:
         first = game(
@@ -46,6 +47,8 @@ class FakeGame:
         first["linescore"]["teams"]["home"]["hits"] = self.home_hits
         if self.is_cancelled:
             first["status"] = {"codedGameState": "C", "detailedState": "Cancelled"}
+        if not self.has_venue:
+            first["venue"] = {"link": "/api/v1/venues/null"}
         if not self.resumed_on:
             return [first]
         return [first, first | {"gameDate": f"{self.resumed_on}T20:10:00Z"}]
@@ -132,6 +135,8 @@ GAMES = [
     # Colombia and the Rockies share the abbreviation COL.
     FakeGame(831430, "2026-03-03", "E", away=134, home=792, pitches={"home_team": "COL"}),
     FakeGame(831431, "2026-03-04", "S", away=134, home=115, pitches={"home_team": "COL"}),
+    # MLB gives no venue for some exhibition games abroad.
+    FakeGame(794238, "2025-03-24", "E", away=121, home=146, has_venue=False),
     # Two games on one date, one of them with a winner, and a game that was never played.
     FakeGame(823077, "2026-04-01", "R", away=147, home=146, home_score=2),
     FakeGame(823076, "2026-04-01", "R", away=134, home=119, is_cancelled=True),

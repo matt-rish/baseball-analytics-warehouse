@@ -51,7 +51,7 @@ def test_every_game_type_reaches_the_fact(query: Query) -> None:
         "where game_pk != 823500 group by 1"
     )
 
-    assert dict(rows) == {"E": 8, "S": 8, "R": 40, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
+    assert dict(rows) == {"E": 16, "S": 8, "R": 40, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
     assert query("select max(game_date)::varchar from baw_analytics.fct_pitches") == [
         ("2026-10-28",)
     ]
@@ -275,6 +275,12 @@ def test_winners_and_unplayed_games(query: Query) -> None:
     )
 
     assert rows == [(823076, False, None), (823077, True, 146), (823078, True, None)]
+
+
+def test_game_without_a_venue_is_kept(query: Query) -> None:
+    rows = query("select game_pk from baw_analytics.dim_game where venue_id is null")
+
+    assert rows == [(794238,)]
 
 
 def test_dimensions_keep_their_details(query: Query) -> None:

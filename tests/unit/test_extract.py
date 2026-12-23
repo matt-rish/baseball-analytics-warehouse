@@ -227,6 +227,20 @@ def test_gaps_in_the_sources_are_reported(tmp_path: Path) -> None:
     assert any(warning.startswith("players not found: ") for warning in warnings)
 
 
+def test_game_without_a_venue_id_is_not_a_gap(tmp_path: Path) -> None:
+    def without_venue(url: str, params: dict[str, Any]) -> requests.Response:
+        if url.endswith("/schedule"):
+            return response(
+                {"dates": [{"games": [game(GAME_PK, venue={"link": "/api/v1/venues/null"})]}]}
+            )
+        return answer(url, params)
+
+    web = FakeWeb(without_venue)
+
+    assert run(web, tmp_path).warnings == ()
+    assert not [url for url, _ in web.requests if url.endswith("/venues")]
+
+
 def test_interrupted_run_has_no_manifest(tmp_path: Path) -> None:
     class FailingStore(LocalStore):
         def write(self, path: str, data: bytes) -> None:

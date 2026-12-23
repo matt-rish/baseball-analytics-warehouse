@@ -33,7 +33,7 @@ GAME_SCHEMA = pa.schema(
         pa.field("home_hits", pa.int64()),
         pa.field("last_inning", pa.int64()),
         pa.field("last_half", pa.string()),
-        pa.field("venue_id", pa.int64(), nullable=False),
+        pa.field("venue_id", pa.int64()),
     ]
 )
 
@@ -113,7 +113,7 @@ def games_table(listings: Iterable[Record], start: date, end: date) -> pa.Table:
             "home_hits": _nested(game, "linescore", "teams", "home", "hits"),
             "last_inning": _nested(game, "linescore", "currentInning"),
             "last_half": HALVES.get(_nested(game, "linescore", "isTopInning")),
-            "venue_id": game["venue"]["id"],
+            "venue_id": _nested(game, "venue", "id"),
         }
         for game in games
     ]
