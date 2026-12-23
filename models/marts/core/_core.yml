@@ -406,7 +406,9 @@ models:
           - accepted_values: {arguments: {values: *game_types}, config: {severity: warn}}
       - name: batter_id
         data_type: int64
-        description: Player who finished the plate appearance, which may be a pinch hitter.
+        description: >
+          Player whom the plate appearance counts for. That is the one who finished it, except that a
+          strikeout counts for the batter who had two strikes when a pinch hitter came in.
         constraints: [{type: not_null}]
         data_tests:
           - relationships: {arguments: {to: ref('dim_player'), field: player_id}}

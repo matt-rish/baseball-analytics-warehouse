@@ -175,3 +175,59 @@ unit_tests:
       rows: |
         plate_appearance_key,event,pitcher_id,pitches_thrown,batting_score,runs_scored
         full,double,2,2,2,3
+
+  # Batter 1 leaves and batter 2 finishes. Official scoring rule 9.15(b) charges a strikeout to the
+  # batter who had two strikes. Any other result belongs to the batter who finished.
+  - name: a_strikeout_belongs_to_the_batter_who_had_two_strikes
+    model: int_plate_appearances
+    given:
+      - input: ref('int_pitch_flags')
+        format: csv
+        rows: |
+          plate_appearance_key,pitch_number,batter_id,batter_side,strikes,event
+          left with two strikes,1,1,L,0,
+          left with two strikes,2,1,L,1,
+          left with two strikes,3,2,R,2,
+          left with two strikes,4,2,R,2,strikeout
+          left with two strikes then double play,1,1,L,0,
+          left with two strikes then double play,2,1,L,1,
+          left with two strikes then double play,3,2,R,2,strikeout_double_play
+          left with one strike,1,1,L,0,
+          left with one strike,2,2,R,1,
+          left with one strike,3,2,R,2,strikeout
+          left with one strike after a ball,1,1,L,0,
+          left with one strike after a ball,2,1,L,1,
+          left with one strike after a ball,3,2,R,1,
+          left with one strike after a ball,4,2,R,2,strikeout
+          left with two strikes then walk,1,1,L,0,
+          left with two strikes then walk,2,1,L,1,
+          left with two strikes then walk,3,2,R,2,walk
+          count not recorded,1,2,R,,strikeout
+      - input: ref('plate_appearance_events')
+    expect:
+      format: csv
+      rows: |
+        plate_appearance_key,batter_id,batter_side
+        left with two strikes,1,L
+        left with two strikes then double play,1,L
+        left with one strike,2,R
+        left with one strike after a ball,2,R
+        left with two strikes then walk,2,R
+        count not recorded,2,R
+
+  - name: reaching_base_on_a_shift_violation_is_not_an_at_bat
+    model: int_plate_appearances
+    given:
+      - input: ref('int_pitch_flags')
+        rows:
+          - {plate_appearance_key: violation, pitch_number: 1, event: field_error, play_description: "The batter reaches on a defensive shift violation error by the second baseman."}
+          - {plate_appearance_key: error, pitch_number: 1, event: field_error, play_description: "The batter reaches on a fielding error by the second baseman."}
+          - {plate_appearance_key: no description, pitch_number: 1, event: field_error, play_description: null}
+          - {plate_appearance_key: single, pitch_number: 1, event: single, play_description: "The batter singles after a review of a shift violation error."}
+      - input: ref('plate_appearance_events')
+    expect:
+      rows:
+        - {plate_appearance_key: violation, is_at_bat: false}
+        - {plate_appearance_key: error, is_at_bat: true}
+        - {plate_appearance_key: no description, is_at_bat: true}
+        - {plate_appearance_key: single, is_at_bat: true}
