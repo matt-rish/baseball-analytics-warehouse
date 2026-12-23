@@ -1,7 +1,10 @@
 {{ config(
-    materialized='table',
+    materialized='incremental',
+    incremental_strategy=replace_dates_strategy(),
     partition_by={'field': 'game_date', 'data_type': 'date'} if target.type == 'bigquery' else none,
-    cluster_by=['batter_id', 'pitcher_id']
+    partitions=dates_to_replace() if target.type == 'bigquery' else none,
+    cluster_by=['batter_id', 'pitcher_id'],
+    on_schema_change='fail'
 ) }}
 
 select
@@ -47,3 +50,4 @@ select
     woba_value,
     woba_denominator
 from {{ ref('int_plate_appearances') }}
+{{ where_dates_are_wanted() }}

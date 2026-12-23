@@ -90,5 +90,14 @@ dbt reads the published tables in `baw_raw`. It keeps cleaned views in `baw_stag
 facts and dimensions to `baw_analytics`:
 
 ```bash
-uv run --env-file .env dbt build --profiles-dir profiles --target dev
+uv run --env-file .env dbt build --profiles-dir profiles --target dev --full-refresh
+```
+
+That builds every date. After loading or replaying some, give the range that changed. The two facts
+then replace only those dates. A check of their main columns fails the build if another date has
+changed as well. After a change to a model or a seed, use `--full-refresh`.
+
+```bash
+uv run --env-file .env dbt build --profiles-dir profiles --target dev \
+  --vars '{start_date: 2026-04-01, end_date: 2026-04-30}'
 ```

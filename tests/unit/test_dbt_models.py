@@ -1,6 +1,7 @@
 """Builds the whole dbt project on the CI warehouse, and checks what it publishes."""
 
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -22,11 +23,16 @@ Built = tuple[Path, subprocess.CompletedProcess[str]]
 
 
 @pytest.fixture(scope="module")
-def built(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Built:
+def raw_tables(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("raw") / "ci.duckdb"
+    build(path)
+    return path
+
+
+@pytest.fixture(scope="module")
+def built(raw_tables: Path, tmp_path_factory: pytest.TempPathFactory) -> Built:
     folder = tmp_path_factory.mktemp("dbt")
-    build(folder / "ci.duckdb")
+    shutil.copy(raw_tables, folder / "ci.duckdb")
     return folder, run_dbt(folder, "build", "--target", "ci")
 
 
@@ -246,9 +252,9 @@ def test_at_bats_cut_short_are_not_plate_appearances(query: Query) -> None:
     ],
 )
 def test_unclassified_value_stops_what_depends_on_it(
-    tmp_path: Path, column: str, check: str, published: list[tuple[str]]
+    raw_tables: Path, tmp_path: Path, column: str, check: str, published: list[tuple[str]]
 ) -> None:
-    build(tmp_path / "ci.duckdb")
+    shutil.copy(raw_tables, tmp_path / "ci.duckdb")
     with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
         connection.execute(
             f"update baw_raw.statcast set {column} = 'something new' "
@@ -319,13 +325,13 @@ def test_descriptions_are_stored_with_the_tables(query: Query) -> None:
     ) == [(0,)]
 
 
-def test_pitch_without_its_game_stops_the_build(tmp_path: Path) -> None:
-    build(tmp_path / "ci.duckdb")
+def test_pitch_without_its_game_stops_the_build(raw_tables: Path, tmp_path: Path) -> None:
+    shutil.copy(raw_tables, tmp_path / "ci.duckdb")
     assert run_dbt(tmp_path, "build", "--target", "ci").returncode == 0
     with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
         connection.execute("delete from baw_raw.games where game_pk = 831431")
 
-    result = run_dbt(tmp_path, "build", "--target", "ci")
+    result = run_dbt(tmp_path, "build", "--target", "ci", "--full-refresh")
 
     assert result.returncode != 0
     with duckdb.connect(str(tmp_path / "ci.duckdb"), read_only=True) as connection:
@@ -334,8 +340,8 @@ def test_pitch_without_its_game_stops_the_build(tmp_path: Path) -> None:
         ).fetchall() == [(8,)]
 
 
-def test_unknown_game_type_is_kept_and_only_warns(tmp_path: Path) -> None:
-    build(tmp_path / "ci.duckdb")
+def test_unknown_game_type_is_kept_and_only_warns(raw_tables: Path, tmp_path: Path) -> None:
+    shutil.copy(raw_tables, tmp_path / "ci.duckdb")
     with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
         for table in ("statcast", "games"):
             connection.execute(f"update baw_raw.{table} set game_type = 'X' where game_pk = 831431")

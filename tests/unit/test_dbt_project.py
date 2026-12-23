@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).parents[2]
 
 
-def run_dbt(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def run_dbt(tmp_path: Path, *args: str, **variables: str) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items() if not key.startswith("GCP_PROJECT_")}
     env |= {
         # dbt loads .env from the working directory unless this is set.
@@ -16,6 +16,7 @@ def run_dbt(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
         "BAW_DUCKDB_PATH": str(tmp_path / "ci.duckdb"),
         "DBT_LOG_PATH": str(tmp_path / "logs"),
         "DBT_TARGET_PATH": str(tmp_path / "target"),
+        **variables,
     }
     return subprocess.run(
         ["dbt", "--no-use-colors", *args, "--profiles-dir", "profiles"],

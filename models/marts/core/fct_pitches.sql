@@ -1,7 +1,10 @@
 {{ config(
-    materialized='table',
+    materialized='incremental',
+    incremental_strategy=replace_dates_strategy(),
     partition_by={'field': 'game_date', 'data_type': 'date'} if target.type == 'bigquery' else none,
-    cluster_by=['pitcher_id', 'batter_id']
+    partitions=dates_to_replace() if target.type == 'bigquery' else none,
+    cluster_by=['pitcher_id', 'batter_id'],
+    on_schema_change='fail'
 ) }}
 
 select
@@ -99,3 +102,4 @@ select
     outfield_alignment,
     times_through_order
 from {{ ref('int_pitch_flags') }}
+{{ where_dates_are_wanted() }}
