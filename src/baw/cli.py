@@ -19,7 +19,8 @@ from baw.config import (
     Target,
 )
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+# Plain error messages, so long paths are not broken across the lines of a box.
+app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None)
 
 TargetOption = Annotated[Target, typer.Option(help="Which GCP project to use.")]
 DayOption = Annotated[datetime, typer.Option(formats=["%Y-%m-%d"])]
