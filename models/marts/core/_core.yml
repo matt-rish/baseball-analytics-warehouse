@@ -10,7 +10,7 @@ models:
     description: >
       One row per pitch, for every game type. Filter on game_type = 'R' for the regular season. Savant
       also records automatic balls and strikes, which were called without a pitch being thrown, so
-      counting rows gives slightly more than the official pitch count.
+      count rows where is_automatic is false to get the official pitch count.
     config:
       contract: {enforced: true}
     columns:
@@ -24,8 +24,8 @@ models:
       - name: plate_appearance_key
         data_type: string
         description: >
-          ID of the plate appearance, made of the game and its number. A few are cut short by the
-          third out and do not count as official plate appearances.
+          ID of the plate appearance, made of the game and its number. A few end
+          early and do not count as official plate appearances.
         constraints: [{type: not_null}]
       - name: game_pk
         data_type: int64
@@ -176,6 +176,34 @@ models:
       - name: description
         data_type: string
         description: 'What happened on the pitch, such as called_strike.'
+        constraints: [{type: not_null}]
+      - name: is_automatic
+        data_type: bool
+        description: A ball or strike called without a pitch. Leave these out of pitch counts.
+        constraints: [{type: not_null}]
+      - name: is_swing
+        data_type: bool
+        description: The batter swung, bunts included.
+        constraints: [{type: not_null}]
+      - name: is_whiff
+        data_type: bool
+        description: The batter swung and missed. A foul tip counts too, as it does on Baseball Savant.
+        constraints: [{type: not_null}]
+      - name: is_strike
+        data_type: bool
+        description: A thrown pitch that counts as a strike, balls in play included.
+        constraints: [{type: not_null}]
+      - name: is_out_of_zone
+        data_type: bool
+        description: The pitch was tracked outside the strike zone. False if its location is unknown.
+        constraints: [{type: not_null}]
+      - name: is_batted_ball
+        data_type: bool
+        description: The ball was put in play.
+        constraints: [{type: not_null}]
+      - name: is_hard_hit
+        data_type: bool
+        description: The ball was put in play at 95 mph or more. False if its speed is unknown.
         constraints: [{type: not_null}]
       - name: event
         data_type: string
@@ -336,6 +364,194 @@ models:
       - name: times_through_order
         data_type: int64
         description: 'How many times the pitcher has faced the order, this time included.'
+
+  - name: fct_plate_appearances
+    description: >
+      One row per official plate appearance, for every game type. Filter on game_type = 'R' for the
+      regular season. One that ended early, because a runner made
+      the third out or scored the winning run, does not count and is left out.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: plate_appearance_key
+        data_type: string
+        description: Unique ID of the plate appearance. The same key is on its pitches.
+        constraints: [{type: not_null}]
+        data_tests:
+          - unique
+      - name: game_pk
+        data_type: int64
+        description: "MLB's ID for the game."
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_game'), field: game_pk}}
+      - name: at_bat_number
+        data_type: int64
+        description: >
+          Order of the plate appearance in the game, from 1. Savant calls this the at-bat number.
+        constraints: [{type: not_null}]
+      - name: game_date
+        data_type: date
+        description: 'Official date of the game. A suspended game keeps its original date.'
+        constraints: [{type: not_null}]
+      - name: season
+        data_type: int64
+        description: 'Season the game belongs to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: 'Kind of game, such as R for regular season. See dim_game.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - accepted_values: {arguments: {values: *game_types}, config: {severity: warn}}
+      - name: batter_id
+        data_type: int64
+        description: Player who finished the plate appearance, which may be a pinch hitter.
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: pitcher_id
+        data_type: int64
+        description: >
+          Player who threw its last pitch. After a pitching change in the middle, the official scorer may
+          charge a walk to the previous pitcher, so pitcher walk totals can differ slightly.
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: catcher_id
+        data_type: int64
+        description: 'Player catching.'
+      - name: batting_team_id
+        data_type: int64
+        description: >
+          Team at bat. Taken from the game, so a traded player keeps the team of each game. The
+          same in every season, so join dim_team on the key below.
+        constraints: [{type: not_null}]
+      - name: fielding_team_id
+        data_type: int64
+        description: "Team in the field, which is the pitcher's team."
+        constraints: [{type: not_null}]
+      - name: batting_team_season_key
+        data_type: string
+        description: 'Joins to dim_team for the team at bat, with the details of that season.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: fielding_team_season_key
+        data_type: string
+        description: >
+          Joins to dim_team for the team in the field, with the details of that season.
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: batter_side
+        data_type: string
+        description: 'Side the batter hits from, L or R.'
+        constraints: [{type: not_null}]
+      - name: pitcher_hand
+        data_type: string
+        description: 'Hand the pitcher throws with, L or R.'
+        constraints: [{type: not_null}]
+      - name: inning
+        data_type: int64
+        description: 'Inning number.'
+        constraints: [{type: not_null}]
+      - name: inning_half
+        data_type: string
+        description: 'Top when the away team bats, Bot when the home team bats.'
+        constraints: [{type: not_null}]
+      - name: outs
+        data_type: int64
+        description: Outs before the last pitch.
+        constraints: [{type: not_null}]
+      - name: batting_score
+        data_type: int64
+        description: Runs of the team at bat before the plate appearance.
+      - name: fielding_score
+        data_type: int64
+        description: Runs of the team in the field.
+      - name: runs_scored
+        data_type: int64
+        description: >
+          Runs scored during the plate appearance, on any play. A run that scores while an at-bat is cut
+          short is not in this table, so a game's total can be slightly below its final score.
+      - name: pitches_thrown
+        data_type: int64
+        description: Pitches thrown, without automatic balls and strikes.
+        constraints: [{type: not_null}]
+      - name: event
+        data_type: string
+        description: Result, such as single or strikeout.
+        constraints: [{type: not_null}]
+      - name: play_description
+        data_type: string
+        description: Sentence describing the play.
+      - name: is_at_bat
+        data_type: bool
+        description: Counts as an official at-bat. Walks, hit batters, sacrifices and interference do not.
+        constraints: [{type: not_null}]
+      - name: is_hit
+        data_type: bool
+        description: A single, double, triple or home run.
+        constraints: [{type: not_null}]
+      - name: is_walk
+        data_type: bool
+        description: A walk, intentional ones included.
+        constraints: [{type: not_null}]
+      - name: is_strikeout
+        data_type: bool
+        description: A strikeout.
+        constraints: [{type: not_null}]
+      - name: is_hit_by_pitch
+        data_type: bool
+        description: The batter was hit by a pitch.
+        constraints: [{type: not_null}]
+      - name: is_sacrifice_fly
+        data_type: bool
+        description: A sacrifice fly.
+        constraints: [{type: not_null}]
+      - name: total_bases
+        data_type: int64
+        description: Bases from the hit, from 1 to 4. Otherwise 0.
+        constraints: [{type: not_null}]
+      - name: is_batted_ball
+        data_type: bool
+        description: The ball was put in play.
+        constraints: [{type: not_null}]
+      - name: is_hard_hit
+        data_type: bool
+        description: The ball was put in play at 95 mph or more. False if its speed is unknown.
+        constraints: [{type: not_null}]
+      - name: batted_ball_type
+        data_type: string
+        description: 'Kind of batted ball, such as ground_ball.'
+      - name: launch_speed
+        data_type: *float
+        description: 'Speed off the bat, in mph. Also recorded for some foul balls.'
+      - name: launch_angle
+        data_type: *float
+        description: 'Vertical angle off the bat, in degrees.'
+      - name: expected_batting_average
+        data_type: *float
+        description: >
+          Chance of a hit from launch speed and angle. Only batted balls have one, so a batting
+          average must also count strikeouts as 0.
+      - name: expected_woba
+        data_type: *float
+        description: >
+          Expected wOBA from launch speed and angle. Strikeouts, walks and hit batters have fixed
+          values, although no ball was hit.
+      - name: expected_slugging
+        data_type: *float
+        description: >
+          Expected slugging from launch speed and angle. Only batted balls have one, so an average
+          must also count strikeouts as 0.
+      - name: woba_value
+        data_type: *float
+        description: 'wOBA value of the result. Use it only where woba_denominator is 1.'
+      - name: woba_denominator
+        data_type: *float
+        description: '1 if the result counts toward wOBA.'
 
   - name: dim_player
     description: >

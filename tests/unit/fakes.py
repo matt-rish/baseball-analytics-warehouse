@@ -36,6 +36,41 @@ def complete_game_csv(game_pk: int = GAME_PK, day: str = "2026-04-01", **columns
     return file.getvalue()
 
 
+def game_csv(
+    game_pk: int, day: str, plate_appearances: list[list[dict[str, str]]], **columns: str
+) -> str:
+    """A whole game in one half-inning, from a list of pitches for each plate appearance.
+
+    Each pitch gives the values that differ from the last pitch of the Savant fixture.
+    """
+    template = list(csv.DictReader(io.StringIO(SAVANT_CSV)))[0]
+    tracked = ("pitch_type", "pitch_name", "release_speed", "zone")
+    balls = ("ball", "blocked_ball", "automatic_ball", "intent_ball", "hit_by_pitch", "pitchout")
+    codes = dict.fromkeys(balls, "B")
+    codes["hit_into_play"] = "X"
+    rows = []
+    for at_bat, pitches in enumerate(plate_appearances, 1):
+        for number, pitch in enumerate(pitches, 1):
+            description = pitch["description"]
+            row = template | {"events": "", "bb_type": "", "launch_speed": "", "des": ""}
+            row |= {"type": codes.get(description, "S")}
+            if description.startswith("automatic"):
+                row |= dict.fromkeys(tracked, "")
+            row |= {
+                "game_pk": str(game_pk),
+                "game_date": day,
+                "game_year": day[:4],
+                "at_bat_number": str(at_bat),
+                "pitch_number": str(number),
+            }
+            rows.append(row | columns | pitch)
+    file = io.StringIO()
+    writer = csv.DictWriter(file, rows[0], quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return file.getvalue()
+
+
 def add_column(text: str) -> str:
     header, *rows = text.splitlines()
     return "\n".join([f'{header},"new_metric"', *(f'{row},"1"' for row in rows)]) + "\n"

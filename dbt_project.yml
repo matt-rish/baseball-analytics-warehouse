@@ -4,6 +4,7 @@ config-version: 2
 profile: baw
 model-paths: ["models"]
 macro-paths: ["macros"]
+seed-paths: ["seeds"]
 test-paths: ["tests/dbt"]
 analysis-paths: ["analyses"]
 flags:
@@ -19,6 +20,13 @@ models:
     staging:
       +schema: baw_staging
       +materialized: view
+    intermediate:
+      +schema: baw_intermediate
+      +materialized: view
     marts:
       +schema: baw_analytics
       +materialized: table
+
+seeds:
+  baw:
+    +schema: baw_intermediate

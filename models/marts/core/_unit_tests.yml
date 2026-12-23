@@ -1,29 +1,6 @@
 version: 2
 
 unit_tests:
-  - name: pitches_get_the_teams_of_their_half_inning
-    model: fct_pitches
-    given:
-      - input: ref('stg_statcast')
-        rows:
-          - {pitch_key: 1-1-1, game_pk: 1, season: 2026, inning_half: Top}
-          - {pitch_key: 1-2-1, game_pk: 1, season: 2026, inning_half: Bot}
-      - input: ref('stg_games')
-        rows:
-          - {game_pk: 1, away_team_id: 115, home_team_id: 141}
-    expect:
-      rows:
-        - pitch_key: 1-1-1
-          batting_team_id: 115
-          fielding_team_id: 141
-          batting_team_season_key: 115-2026
-          fielding_team_season_key: 141-2026
-        - pitch_key: 1-2-1
-          batting_team_id: 141
-          fielding_team_id: 115
-          batting_team_season_key: 141-2026
-          fielding_team_season_key: 115-2026
-
   - name: only_a_completed_game_has_a_winner
     model: dim_game
     given:

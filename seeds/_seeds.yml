@@ -1,0 +1,72 @@
+version: 2
+
+seeds:
+  - name: pitch_descriptions
+    description: >
+      What each Savant pitch description counts as. A description that is missing here fails the
+      build. Add it, after checking what it means.
+    config:
+      column_types: {description: string, is_swing: bool, is_whiff: bool, is_strike: bool, is_automatic: bool}
+    columns:
+      - name: description
+        description: Savant's description of a pitch.
+        data_tests: [unique, not_null]
+      - name: is_swing
+        description: The batter swung, bunts included.
+        data_tests: [not_null]
+      - name: is_whiff
+        description: The batter swung and missed. A foul tip counts too, as it does on Baseball Savant.
+        data_tests: [not_null]
+      - name: is_strike
+        description: A thrown pitch that counts as a strike, balls in play included.
+        data_tests: [not_null]
+      - name: is_automatic
+        description: Called without a pitch, for an intentional walk or a pitch clock violation.
+        data_tests: [not_null]
+
+  - name: plate_appearance_events
+    description: >
+      What each Savant event counts as in the official batting statistics. An event that is missing
+      here fails the build. Add it, after checking what it means.
+    config:
+      column_types:
+        event: string
+        is_plate_appearance: bool
+        is_at_bat: bool
+        is_hit: bool
+        is_walk: bool
+        is_strikeout: bool
+        is_hit_by_pitch: bool
+        is_sacrifice_fly: bool
+        total_bases: int64
+    columns:
+      - name: event
+        description: Savant's name for the result.
+        data_tests: [unique, not_null]
+      - name: is_plate_appearance
+        description: >
+          False for truncated_pa, which ended before the batter finished, because a runner made the third
+          out or scored the winning run.
+        data_tests: [not_null]
+      - name: is_at_bat
+        description: >
+          An official at-bat. Walks, hit batters, sacrifices and catcher's interference are not.
+        data_tests: [not_null]
+      - name: is_hit
+        description: A single, double, triple or home run.
+        data_tests: [not_null]
+      - name: is_walk
+        description: A walk, intentional ones included.
+        data_tests: [not_null]
+      - name: is_strikeout
+        description: A strikeout.
+        data_tests: [not_null]
+      - name: is_hit_by_pitch
+        description: The batter was hit by a pitch.
+        data_tests: [not_null]
+      - name: is_sacrifice_fly
+        description: A sacrifice fly, which counts against on-base percentage but not batting average.
+        data_tests: [not_null]
+      - name: total_bases
+        description: Bases from the hit, from 1 for a single to 4 for a home run. Otherwise 0.
+        data_tests: [not_null]

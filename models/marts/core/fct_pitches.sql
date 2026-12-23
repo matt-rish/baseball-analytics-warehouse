@@ -4,18 +4,6 @@
     cluster_by=['pitcher_id', 'batter_id']
 ) }}
 
-with pitches as (
-    select
-        p.*,
-        case p.inning_half when 'Top' then g.away_team_id when 'Bot' then g.home_team_id end
-            as batting_team_id,
-        case p.inning_half when 'Top' then g.home_team_id when 'Bot' then g.away_team_id end
-            as fielding_team_id
-    from {{ ref('stg_statcast') }} as p
-    -- A pitch without its game would have no team, which the contract refuses.
-    left join {{ ref('stg_games') }} as g on g.game_pk = p.game_pk
-)
-
 select
     pitch_key,
     plate_appearance_key,
@@ -27,8 +15,8 @@ select
     game_type,
     batting_team_id,
     fielding_team_id,
-    {{ team_season_key('batting_team_id', 'season') }} as batting_team_season_key,
-    {{ team_season_key('fielding_team_id', 'season') }} as fielding_team_season_key,
+    batting_team_season_key,
+    fielding_team_season_key,
     batter_id,
     pitcher_id,
     catcher_id,
@@ -56,6 +44,13 @@ select
     pitch_name,
     result_code,
     description,
+    is_automatic,
+    is_swing,
+    is_whiff,
+    is_strike,
+    is_out_of_zone,
+    is_batted_ball,
+    is_hard_hit,
     event,
     play_description,
     release_speed,
@@ -103,4 +98,4 @@ select
     infield_alignment,
     outfield_alignment,
     times_through_order
-from pitches
+from {{ ref('int_pitch_flags') }}

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent / "unit"))
 
 import requests
 from duckdb_warehouse import DuckDBWarehouse
-from fakes import FakeWeb, complete_game_csv, game, response
+from fakes import FakeWeb, complete_game_csv, game, game_csv, response
 
 from baw.service import Pipeline
 from baw.sources import SAVANT_CSV_URL, MlbStats, Savant
@@ -34,6 +34,8 @@ class FakeGame:
     pitches: dict[str, str] = field(default_factory=dict)
     resumed_on: str | None = None
     home_score: int = 1
+    home_hits: int = 0
+    plate_appearances: list[list[dict[str, str]]] = field(default_factory=list)
     is_cancelled: bool = False
 
     def listings(self) -> list[dict[str, Any]]:
@@ -41,6 +43,7 @@ class FakeGame:
             self.game_pk, self.day, away=self.away, home=self.home, gameType=self.game_type
         )
         first["teams"]["home"]["score"] = self.home_score
+        first["linescore"]["teams"]["home"]["hits"] = self.home_hits
         if self.is_cancelled:
             first["status"] = {"codedGameState": "C", "detailedState": "Cancelled"}
         if not self.resumed_on:
@@ -50,10 +53,75 @@ class FakeGame:
     def csv(self) -> str:
         # The home team bats in every fake game, because the fixture is from a bottom half.
         final_score = {"post_home_score": str(self.home_score)}
-        return complete_game_csv(
-            self.game_pk, self.day, game_type=self.game_type, **final_score, **self.pitches
-        )
+        columns = {"game_type": self.game_type, **final_score, **self.pitches}
+        if self.plate_appearances:
+            return game_csv(self.game_pk, self.day, self.plate_appearances, **columns)
+        return complete_game_csv(self.game_pk, self.day, **columns)
 
+
+def ends(
+    event: str, *before: str, last: str = "hit_into_play", **values: str
+) -> list[dict[str, str]]:
+    """The pitches of a plate appearance: some descriptions, then one with the result."""
+    final = {"description": last, "events": event, "des": f"Batter: {event}.", **values}
+    return [*({"description": description} for description in before), final]
+
+
+# Every event and every description once or more. 23 of the 25 are official plate appearances.
+EVERY_PLAY = [
+    ends("single", launch_speed="101.5", bb_type="line_drive"),
+    # Unusual values, so a column that is published under the wrong name is noticed.
+    ends(
+        "double",
+        "foul",
+        batter="1001",
+        pitcher="1002",
+        fielder_2="1003",
+        stand="L",
+        p_throws="R",
+        outs_when_up="2",
+        balls="3",
+        strikes="1",
+        bat_score="4",
+        fld_score="5",
+        post_bat_score="7",
+        launch_speed="95.0",
+        launch_angle="21.0",
+        launch_speed_angle="6",
+        hit_location="8",
+        if_fielding_alignment="Infield shade",
+        of_fielding_alignment="Strategic",
+        bb_type="line_drive",
+        estimated_ba_using_speedangle="0.61",
+        estimated_woba_using_speedangle="0.72",
+        estimated_slg_using_speedangle="1.13",
+        woba_value="1.25",
+        woba_denom="1",
+    ),
+    ends("triple", launch_speed="94.9", bb_type="fly_ball"),
+    ends("home_run", "ball", launch_speed="108.0", bb_type="fly_ball"),
+    ends("field_out", launch_speed="70.0", bb_type="popup"),
+    ends("field_error", bb_type="ground_ball"),
+    ends("force_out", bb_type="ground_ball"),
+    ends("fielders_choice", bb_type="ground_ball"),
+    ends("fielders_choice_out", bb_type="ground_ball"),
+    ends("double_play", bb_type="line_drive"),
+    ends("grounded_into_double_play", bb_type="ground_ball"),
+    ends("triple_play", bb_type="line_drive"),
+    ends("sac_fly", bb_type="fly_ball"),
+    ends("sac_fly_double_play", bb_type="fly_ball"),
+    ends("sac_bunt", bb_type="ground_ball"),
+    ends("sac_bunt_double_play", bb_type="ground_ball"),
+    ends("strikeout", "called_strike", "foul_tip", "swinging_pitchout", last="swinging_strike"),
+    ends("strikeout", "missed_bunt", "bunt_foul_tip", "foul_pitchout", last="foul_bunt"),
+    ends("strikeout_double_play", "automatic_strike", "foul", last="swinging_strike_blocked"),
+    ends("walk", "ball", "blocked_ball", "pitchout", last="intent_ball"),
+    ends("intent_walk", *["automatic_ball"] * 3, last="automatic_ball"),
+    ends("hit_by_pitch", last="hit_by_pitch"),
+    ends("catcher_interf", last="foul"),
+    ends("truncated_pa", last="ball"),
+    [{"description": "ball"}],
+]
 
 GAMES = [
     # Suspended, and finished months later.
@@ -70,6 +138,7 @@ GAMES = [
     # The same batters play for St. Louis, and then for the Rockies.
     FakeGame(823078, "2026-04-01", "R", away=121, home=138),
     FakeGame(823079, "2026-04-02", "R", away=121, home=115, pitches={"home_team": "COL"}),
+    FakeGame(823500, "2026-06-01", "R", 121, 138, home_hits=4, plate_appearances=EVERY_PLAY),
     FakeGame(840001, "2026-09-29", "F", away=121, home=138),
     FakeGame(840002, "2026-10-03", "D", away=121, home=138),
     FakeGame(840003, "2026-10-11", "L", away=121, home=138),

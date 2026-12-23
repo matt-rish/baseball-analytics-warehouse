@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -17,25 +18,26 @@ from ci_warehouse import GAMES, build  # noqa: E402
 from test_dbt_project import run_dbt  # noqa: E402
 
 Query = Callable[[str], list[tuple[Any, ...]]]
+Built = tuple[Path, subprocess.CompletedProcess[str]]
 
 
 @pytest.fixture(scope="module")
 def built(
     tmp_path_factory: pytest.TempPathFactory,
-) -> tuple[Path, subprocess.CompletedProcess[str]]:
+) -> Built:
     folder = tmp_path_factory.mktemp("dbt")
     build(folder / "ci.duckdb")
     return folder, run_dbt(folder, "build", "--target", "ci")
 
 
 @pytest.fixture(scope="module")
-def query(built: tuple[Path, subprocess.CompletedProcess[str]]) -> Query:
+def query(built: Built) -> Query:
     connection = duckdb.connect(str(built[0] / "ci.duckdb"), read_only=True)
     return lambda sql: connection.execute(sql).fetchall()
 
 
 def test_project_builds_and_every_data_test_passes(
-    built: tuple[Path, subprocess.CompletedProcess[str]],
+    built: Built,
 ) -> None:
     result = built[1]
 
@@ -44,7 +46,10 @@ def test_project_builds_and_every_data_test_passes(
 
 
 def test_every_game_type_reaches_the_fact(query: Query) -> None:
-    rows = query("select game_type, count(*) from baw_analytics.fct_pitches group by 1")
+    rows = query(
+        "select game_type, count(*) from baw_analytics.fct_pitches "
+        "where game_pk != 823500 group by 1"
+    )
 
     assert dict(rows) == {"E": 8, "S": 8, "R": 40, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
     assert query("select max(game_date)::varchar from baw_analytics.fct_pitches") == [
@@ -102,6 +107,167 @@ def test_suspended_game_keeps_its_original_date(query: Query) -> None:
     ) == [("2021-04-11", 1)]
 
 
+def count(condition: str) -> str:
+    return f"count(case when {condition} then 1 end)"
+
+
+def test_every_play_adds_up_to_the_official_statistics(query: Query) -> None:
+    """The totals of EVERY_PLAY, worked out by hand from the rules of scoring."""
+    names = (
+        "is_at_bat",
+        "is_hit",
+        "is_walk",
+        "is_strikeout",
+        "is_hit_by_pitch",
+        "is_sacrifice_fly",
+        "is_batted_ball",
+        "is_hard_hit",
+    )
+    [row] = query(
+        f"select count(*), {', '.join(count(name) for name in names)}, sum(total_bases)::int "
+        "from baw_analytics.fct_plate_appearances where game_pk = 823500"
+    )
+
+    assert row == (23, 15, 4, 2, 3, 1, 2, 16, 3, 10)
+
+
+def test_every_pitch_counts_as_it_should(query: Query) -> None:
+    """The totals of EVERY_PLAY, worked out by hand.
+
+    Swings: 16 in play, 5 fouls (one on a bunt, one on a pitchout, one interfered with),
+    2 foul tips and 4 misses.
+    Whiffs: the misses and the foul tips, as Savant counts them.
+    Strikes: the 27 swings and 1 called strike. The automatic strike was never thrown.
+    """
+    names = ("is_automatic", "is_swing", "is_whiff", "is_strike", "is_batted_ball", "is_hard_hit")
+    [row] = query(
+        f"select count(*), {', '.join(count(name) for name in names)} "
+        "from baw_analytics.fct_pitches where game_pk = 823500"
+    )
+
+    assert row == (41, 5, 27, 6, 28, 16, 3)
+
+
+def test_every_plate_appearance_column_holds_what_it_says(query: Query, built: Built) -> None:
+    [columns] = [
+        list(node["columns"])
+        for node in json.loads((built[0] / "target/manifest.json").read_text())["nodes"].values()
+        if node["name"] == "fct_plate_appearances"
+    ]
+    [row] = query(
+        f"select {', '.join(columns)} from baw_analytics.fct_plate_appearances "
+        "where plate_appearance_key = '823500-2'"
+    )
+
+    assert dict(zip(columns, row, strict=True)) == {
+        "plate_appearance_key": "823500-2",
+        "game_pk": 823500,
+        "at_bat_number": 2,
+        "game_date": date(2026, 6, 1),
+        "season": 2026,
+        "game_type": "R",
+        "batter_id": 1001,
+        "pitcher_id": 1002,
+        "catcher_id": 1003,
+        "batting_team_id": 138,
+        "fielding_team_id": 121,
+        "batting_team_season_key": "138-2026",
+        "fielding_team_season_key": "121-2026",
+        "batter_side": "L",
+        "pitcher_hand": "R",
+        "inning": 11,
+        "inning_half": "Bot",
+        "outs": 2,
+        "batting_score": 1,
+        "fielding_score": 5,
+        "runs_scored": 6,
+        "pitches_thrown": 2,
+        "event": "double",
+        "play_description": "Batter: double.",
+        "is_at_bat": True,
+        "is_hit": True,
+        "is_walk": False,
+        "is_strikeout": False,
+        "is_hit_by_pitch": False,
+        "is_sacrifice_fly": False,
+        "total_bases": 2,
+        "is_batted_ball": True,
+        "is_hard_hit": True,
+        "batted_ball_type": "line_drive",
+        "launch_speed": 95.0,
+        "launch_angle": 21.0,
+        "expected_batting_average": 0.61,
+        "expected_woba": 0.72,
+        "expected_slugging": 1.13,
+        "woba_value": 1.25,
+        "woba_denominator": 1.0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("fact", "source"),
+    [("fct_pitches", "int_pitch_flags"), ("fct_plate_appearances", "int_plate_appearances")],
+)
+def test_facts_publish_each_column_under_its_own_name(query: Query, fact: str, source: str) -> None:
+    names = query(f"select column_name from (describe baw_analytics.{fact}) order by 1")
+    columns = ", ".join(name for (name,) in names)
+
+    assert query(
+        f"select count(*) from (select {columns} from baw_analytics.{fact} "
+        f"except select {columns} from baw_intermediate.{source})"
+    ) == [(0,)]
+
+
+@pytest.mark.parametrize("fact", ["fct_pitches", "fct_plate_appearances"])
+def test_no_two_columns_look_the_same_in_the_test_data(query: Query, fact: str) -> None:
+    """Otherwise the tests could not notice that two columns were swapped."""
+    names = [name for (name,) in query(f"select column_name from (describe baw_analytics.{fact})")]
+    rows = query(f"select * from baw_analytics.{fact}")
+    columns: dict[tuple[Any, ...], list[str]] = {}
+    for name, values in zip(names, zip(*rows, strict=True), strict=True):
+        columns.setdefault(values, []).append(name)
+
+    assert [same for same in columns.values() if len(same) > 1] == []
+
+
+def test_at_bats_cut_short_are_not_plate_appearances(query: Query) -> None:
+    assert query(
+        "select at_bat_number from baw_analytics.fct_pitches where game_pk = 823500 "
+        "except select at_bat_number from baw_analytics.fct_plate_appearances "
+        "where game_pk = 823500 order by 1"
+    ) == [(24,), (25,)]
+
+
+@pytest.mark.parametrize(
+    ("column", "check", "published"),
+    [
+        ("description", "assert_every_description_is_classified", []),
+        ("events", "assert_every_event_is_classified", [("fct_pitches",)]),
+    ],
+)
+def test_unclassified_value_stops_what_depends_on_it(
+    tmp_path: Path, column: str, check: str, published: list[tuple[str]]
+) -> None:
+    build(tmp_path / "ci.duckdb")
+    with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
+        connection.execute(
+            f"update baw_raw.statcast set {column} = 'something new' "
+            "where game_pk = 823500 and at_bat_number = 1"
+        )
+
+    result = run_dbt(tmp_path, "build", "--target", "ci")
+
+    assert result.returncode != 0
+    assert f"FAIL 1 {check}" in result.stdout
+    with duckdb.connect(str(tmp_path / "ci.duckdb"), read_only=True) as connection:
+        assert (
+            connection.execute(
+                "select table_name from information_schema.tables where table_name like 'fct_%'"
+            ).fetchall()
+            == published
+        )
+
+
 def test_winners_and_unplayed_games(query: Query) -> None:
     rows = query(
         "select game_pk, is_completed, winning_team_id from baw_analytics.dim_game "
@@ -121,7 +287,7 @@ def test_dimensions_keep_their_details(query: Query) -> None:
 
 
 def test_every_published_column_is_contracted_and_described(
-    built: tuple[Path, subprocess.CompletedProcess[str]],
+    built: Built,
 ) -> None:
     manifest = json.loads((built[0] / "target/manifest.json").read_text())
     published = [
@@ -130,7 +296,7 @@ def test_every_published_column_is_contracted_and_described(
         if node["resource_type"] == "model" and node["schema"] == "baw_analytics"
     ]
 
-    assert len(published) == 5
+    assert len(published) == 6
     for model in published:
         assert model["contract"]["enforced"], model["name"]
         assert model["description"], model["name"]
@@ -171,7 +337,7 @@ def test_unknown_game_type_is_kept_and_only_warns(tmp_path: Path) -> None:
     result = run_dbt(tmp_path, "build", "--target", "ci")
 
     assert result.returncode == 0, result.stdout[-3000:]
-    assert "WARN=2 ERROR=0" in result.stdout
+    assert "WARN=3 ERROR=0" in result.stdout
     with duckdb.connect(str(tmp_path / "ci.duckdb"), read_only=True) as connection:
         assert connection.execute(
             "select g.game_type_name, count(*) from baw_analytics.fct_pitches as p "
@@ -191,6 +357,11 @@ def test_models_are_published_only_where_they_belong(query: Query) -> None:
         ("baw_analytics", "dim_team", "BASE TABLE"),
         ("baw_analytics", "dim_venue", "BASE TABLE"),
         ("baw_analytics", "fct_pitches", "BASE TABLE"),
+        ("baw_analytics", "fct_plate_appearances", "BASE TABLE"),
+        ("baw_intermediate", "int_pitch_flags", "VIEW"),
+        ("baw_intermediate", "int_plate_appearances", "VIEW"),
+        ("baw_intermediate", "pitch_descriptions", "BASE TABLE"),
+        ("baw_intermediate", "plate_appearance_events", "BASE TABLE"),
         ("baw_staging", "stg_games", "VIEW"),
         ("baw_staging", "stg_players", "VIEW"),
         ("baw_staging", "stg_statcast", "VIEW"),
