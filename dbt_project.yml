@@ -1,0 +1,10 @@
+name: baw
+version: "0.1.0"
+config-version: 2
+profile: baw
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests/dbt"]
+analysis-paths: ["analyses"]
+flags:
+  send_anonymous_usage_stats: false
