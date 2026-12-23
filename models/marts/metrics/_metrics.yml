@@ -1,0 +1,416 @@
+version: 2
+
+# The same types as in core/_core.yml. An anchor works only within its own file.
+anchors:
+  - &float "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
+
+models:
+  - name: tbl_pitch_type_count
+    description: >
+      What each pitcher threw, by pitch type and ball-strike count. One row per pitcher, team, season,
+      game type, pitch type, balls and strikes, for the combinations that were thrown at least once.
+      Every column from pitches on can be added up over rows. To get a rate, add up both of its parts
+      and divide after that. For the share of a pitch type, divide its pitches by all pitches of the
+      same selection whose pitch_type is not UN. Filter on game_type = 'R' for the regular season.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_grain: {arguments: {columns: [pitcher_id, team_id, season, game_type, pitch_type, balls, strikes]}}
+    columns:
+      - name: pitcher_id
+        data_type: int64
+        description: 'Player who threw the pitches.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: team_id
+        data_type: int64
+        description: "Team in the field, which is the pitcher's team in those games."
+        constraints: [{type: not_null}]
+      - name: season
+        data_type: int64
+        description: 'Season the games belong to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: 'Kind of game, such as R for regular season. See dim_game.'
+        constraints: [{type: not_null}]
+      - name: pitch_type
+        data_type: string
+        description: "Savant's code for the pitch type, such as FF. UN if it is unknown."
+        constraints: [{type: not_null}]
+      - name: balls
+        data_type: int64
+        description: 'Balls in the count before the pitch.'
+        constraints: [{type: not_null}]
+      - name: strikes
+        data_type: int64
+        description: 'Strikes in the count before the pitch. For thrown strikes, see strikes_thrown.'
+        constraints: [{type: not_null}]
+      - name: team_season_key
+        data_type: string
+        description: 'Joins to dim_team, with the details of that season.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: pitch_name
+        data_type: string
+        description: 'Name of the pitch type, such as 4-Seam Fastball.'
+        constraints: [{type: not_null}]
+      - name: pitches
+        data_type: int64
+        description: 'Pitches thrown. Automatic balls and strikes are not pitches.'
+        constraints: [{type: not_null}]
+      - name: tracked_pitches
+        data_type: int64
+        description: 'Pitches with a measured release speed.'
+        constraints: [{type: not_null}]
+      - name: release_speed_total
+        data_type: *float
+        description: 'Release speeds in mph, added up. Divide by tracked_pitches to get the average.'
+        constraints: [{type: not_null}]
+      - name: strikes_thrown
+        data_type: int64
+        description: 'Pitches that were a strike, a foul or put in play.'
+        constraints: [{type: not_null}]
+      - name: swings
+        data_type: int64
+        description: 'Pitches that the batter swung at.'
+        constraints: [{type: not_null}]
+      - name: whiffs
+        data_type: int64
+        description: 'Swings that missed. A foul tip counts too, as it does on Baseball Savant.'
+        constraints: [{type: not_null}]
+      - name: pitches_out_of_zone
+        data_type: int64
+        description: 'Pitches outside the strike zone. The zone is measured differently from 2026 on.'
+        constraints: [{type: not_null}]
+      - name: swings_out_of_zone
+        data_type: int64
+        description: 'Swings at pitches outside the strike zone, also called chases.'
+        constraints: [{type: not_null}]
+      - name: tracked_batted_balls
+        data_type: int64
+        description: 'Batted balls with a measured exit velocity.'
+        constraints: [{type: not_null}]
+      - name: hard_hit_balls
+        data_type: int64
+        description: 'Batted balls hit at 95 mph or more.'
+        constraints: [{type: not_null}]
+
+  - name: tbl_player_season
+    description: >
+      Batting line of each player. One row per batter, season and game type. A player who changed
+      teams still has one row, and team_count says how many teams there were. Filter on game_type =
+      'R' for the regular season. Rates are for the whole row, so add up the counts and divide again
+      to combine rows.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_grain: {arguments: {columns: [batter_id, season, game_type]}}
+    columns:
+      - name: batter_id
+        data_type: int64
+        description: 'Player who batted.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: season
+        data_type: int64
+        description: 'Season the games belong to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: 'Kind of game, such as R for regular season. See dim_game.'
+        constraints: [{type: not_null}]
+      - name: team_count
+        data_type: int64
+        description: 'Teams that the player batted for.'
+        constraints: [{type: not_null}]
+      - name: games_batted
+        data_type: int64
+        description: >
+          Games with a plate appearance. Games as a runner or fielder only are not counted.
+        constraints: [{type: not_null}]
+      - name: plate_appearances
+        data_type: int64
+        description: 'Official plate appearances.'
+        constraints: [{type: not_null}]
+      - name: at_bats
+        data_type: int64
+        description: 'Official at-bats.'
+        constraints: [{type: not_null}]
+      - name: hits
+        data_type: int64
+        description: 'Hits.'
+        constraints: [{type: not_null}]
+      - name: doubles
+        data_type: int64
+        description: 'Doubles.'
+        constraints: [{type: not_null}]
+      - name: triples
+        data_type: int64
+        description: 'Triples.'
+        constraints: [{type: not_null}]
+      - name: home_runs
+        data_type: int64
+        description: 'Home runs.'
+        constraints: [{type: not_null}]
+      - name: total_bases
+        data_type: int64
+        description: 'Bases gained on hits: 1 for a single, up to 4 for a home run.'
+        constraints: [{type: not_null}]
+      - name: walks
+        data_type: int64
+        description: 'Walks, including intentional ones.'
+        constraints: [{type: not_null}]
+      - name: strikeouts
+        data_type: int64
+        description: 'Strikeouts.'
+        constraints: [{type: not_null}]
+      - name: hit_by_pitches
+        data_type: int64
+        description: 'Times hit by a pitch.'
+        constraints: [{type: not_null}]
+      - name: sacrifice_flies
+        data_type: int64
+        description: 'Sacrifice flies.'
+        constraints: [{type: not_null}]
+      - name: tracked_batted_balls
+        data_type: int64
+        description: 'Batted balls with a measured exit velocity.'
+        constraints: [{type: not_null}]
+      - name: hard_hit_balls
+        data_type: int64
+        description: 'Batted balls hit at 95 mph or more.'
+        constraints: [{type: not_null}]
+      - name: batting_average
+        data_type: *float
+        description: 'Hits divided by at-bats. Empty without an at-bat.'
+      - name: on_base_percentage
+        data_type: *float
+        description: >
+          Hits, walks and hit by pitches, divided by at-bats, walks, hit by pitches and sacrifice
+          flies. Empty if there are none.
+      - name: slugging_percentage
+        data_type: *float
+        description: 'Total bases divided by at-bats. Empty without an at-bat.'
+      - name: on_base_plus_slugging
+        data_type: *float
+        description: 'On-base percentage plus slugging percentage (OPS). Empty without an at-bat.'
+      - name: hard_hit_rate
+        data_type: *float
+        description: >
+          Hard-hit balls divided by batted balls with a measured exit velocity. Empty without one. Savant's
+          leaderboards divide by all batted balls, so theirs can be slightly lower.
+
+  - name: tbl_team_game
+    description: >
+      Batting line and result of each team in each completed game. One row per game and team. Filter
+      on game_type = 'R' for the regular season. A few preseason games without any pitch data are left
+      out.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_grain: {arguments: {columns: [game_pk, team_id]}}
+    columns:
+      - name: game_pk
+        data_type: int64
+        description: "MLB's ID for the game."
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_game'), field: game_pk}}
+      - name: team_id
+        data_type: int64
+        description: 'Team at bat.'
+        constraints: [{type: not_null}]
+      - name: game_date
+        data_type: date
+        description: 'Official date of the game. A suspended game keeps its original date.'
+        constraints: [{type: not_null}]
+      - name: season
+        data_type: int64
+        description: 'Season the games belong to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: 'Kind of game, such as R for regular season. See dim_game.'
+        constraints: [{type: not_null}]
+      - name: team_season_key
+        data_type: string
+        description: 'Joins to dim_team, with the details of that season.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: opponent_team_id
+        data_type: int64
+        description: 'The other team.'
+        constraints: [{type: not_null}]
+      - name: is_home
+        data_type: boolean
+        description: 'The team batted in the bottom half.'
+        constraints: [{type: not_null}]
+      - name: runs
+        data_type: int64
+        description: >
+          The team's official score. Runs of plate appearances can add up to less, because a run can
+          also score while an at-bat is cut short.
+        constraints: [{type: not_null}]
+      - name: runs_allowed
+        data_type: int64
+        description: "The other team's official score."
+        constraints: [{type: not_null}]
+      - name: is_win
+        data_type: boolean
+        description: 'The team won. False for a tie.'
+        constraints: [{type: not_null}]
+      - name: plate_appearances
+        data_type: int64
+        description: 'Official plate appearances.'
+        constraints: [{type: not_null}]
+      - name: at_bats
+        data_type: int64
+        description: 'Official at-bats.'
+        constraints: [{type: not_null}]
+      - name: hits
+        data_type: int64
+        description: 'Hits.'
+        constraints: [{type: not_null}]
+      - name: doubles
+        data_type: int64
+        description: 'Doubles.'
+        constraints: [{type: not_null}]
+      - name: triples
+        data_type: int64
+        description: 'Triples.'
+        constraints: [{type: not_null}]
+      - name: home_runs
+        data_type: int64
+        description: 'Home runs.'
+        constraints: [{type: not_null}]
+      - name: total_bases
+        data_type: int64
+        description: 'Bases gained on hits: 1 for a single, up to 4 for a home run.'
+        constraints: [{type: not_null}]
+      - name: walks
+        data_type: int64
+        description: 'Walks, including intentional ones.'
+        constraints: [{type: not_null}]
+      - name: strikeouts
+        data_type: int64
+        description: 'Strikeouts.'
+        constraints: [{type: not_null}]
+      - name: hit_by_pitches
+        data_type: int64
+        description: 'Times hit by a pitch.'
+        constraints: [{type: not_null}]
+      - name: sacrifice_flies
+        data_type: int64
+        description: 'Sacrifice flies.'
+        constraints: [{type: not_null}]
+      - name: tracked_batted_balls
+        data_type: int64
+        description: 'Batted balls with a measured exit velocity.'
+        constraints: [{type: not_null}]
+      - name: hard_hit_balls
+        data_type: int64
+        description: 'Batted balls hit at 95 mph or more.'
+        constraints: [{type: not_null}]
+      - name: batting_average
+        data_type: *float
+        description: 'Hits divided by at-bats. Empty without an at-bat.'
+      - name: on_base_percentage
+        data_type: *float
+        description: >
+          Hits, walks and hit by pitches, divided by at-bats, walks, hit by pitches and sacrifice
+          flies. Empty if there are none.
+      - name: slugging_percentage
+        data_type: *float
+        description: 'Total bases divided by at-bats. Empty without an at-bat.'
+      - name: on_base_plus_slugging
+        data_type: *float
+        description: 'On-base percentage plus slugging percentage (OPS). Empty without an at-bat.'
+      - name: hard_hit_rate
+        data_type: *float
+        description: >
+          Hard-hit balls divided by batted balls with a measured exit velocity. Empty without one. Savant's
+          leaderboards divide by all batted balls, so theirs can be slightly lower.
+
+  - name: tbl_year_over_year
+    description: >
+      How each batter's rates changed from the season before. One row per batter, season and game
+      type, also for a first season. The previous values are empty if the player did not bat in the
+      season exactly one year earlier, or if that season is not in the data, as for 2021. Compare only
+      players with enough plate appearances in both seasons. Filter on game_type = 'R' for the regular
+      season.
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - unique_grain: {arguments: {columns: [batter_id, season, game_type]}}
+    columns:
+      - name: batter_id
+        data_type: int64
+        description: 'Player who batted.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: season
+        data_type: int64
+        description: 'Season the games belong to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: 'Kind of game, such as R for regular season. See dim_game.'
+        constraints: [{type: not_null}]
+      - name: plate_appearances
+        data_type: int64
+        description: 'Official plate appearances in this season.'
+        constraints: [{type: not_null}]
+      - name: previous_plate_appearances
+        data_type: int64
+        description: 'Official plate appearances in the season before. Empty if there are none.'
+      - name: batting_average
+        data_type: *float
+        description: 'Batting average in this season.'
+      - name: previous_batting_average
+        data_type: *float
+        description: 'Batting average in the season before.'
+      - name: batting_average_change
+        data_type: *float
+        description: 'Change in batting average from the season before.'
+      - name: on_base_percentage
+        data_type: *float
+        description: 'On-base percentage in this season.'
+      - name: previous_on_base_percentage
+        data_type: *float
+        description: 'On-base percentage in the season before.'
+      - name: on_base_percentage_change
+        data_type: *float
+        description: 'Change in on-base percentage from the season before.'
+      - name: slugging_percentage
+        data_type: *float
+        description: 'Slugging percentage in this season.'
+      - name: previous_slugging_percentage
+        data_type: *float
+        description: 'Slugging percentage in the season before.'
+      - name: slugging_percentage_change
+        data_type: *float
+        description: 'Change in slugging percentage from the season before.'
+      - name: on_base_plus_slugging
+        data_type: *float
+        description: 'On-base plus slugging (OPS) in this season.'
+      - name: previous_on_base_plus_slugging
+        data_type: *float
+        description: 'On-base plus slugging (OPS) in the season before.'
+      - name: on_base_plus_slugging_change
+        data_type: *float
+        description: 'Change in on-base plus slugging (OPS) from the season before.'
+      - name: hard_hit_rate
+        data_type: *float
+        description: 'Hard-hit rate in this season.'
+      - name: previous_hard_hit_rate
+        data_type: *float
+        description: 'Hard-hit rate in the season before.'
+      - name: hard_hit_rate_change
+        data_type: *float
+        description: 'Change in hard-hit rate from the season before.'

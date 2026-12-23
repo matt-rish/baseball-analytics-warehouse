@@ -87,15 +87,18 @@ every check result in `baw_ops.ingestion_reconciliation`.
 ## Build the models
 
 dbt reads the published tables in `baw_raw`. It keeps cleaned views in `baw_staging`, and publishes
-facts and dimensions to `baw_analytics`:
+facts, dimensions and metric marts to `baw_analytics`:
 
 ```bash
 uv run --env-file .env dbt build --profiles-dir profiles --target dev --full-refresh
 ```
 
-That builds every date. After loading or replaying some, give the range that changed. The two facts
-then replace only those dates. A check of their main columns fails the build if another date has
-changed as well. After a change to a model or a seed, use `--full-refresh`.
+That builds every date. Until the data reaches 2026-10-28, the build ends with one failure,
+`assert_snapshot_reaches_its_last_date`, but still publishes everything.
+
+After loading or replaying more dates, give the range that changed. The two facts then replace only
+those dates. A check of their main columns fails the build if another date has changed as well. After
+a change to a model or a seed, use `--full-refresh`.
 
 ```bash
 uv run --env-file .env dbt build --profiles-dir profiles --target dev \

@@ -11,12 +11,15 @@ from typing import Any
 
 import duckdb
 import pytest
+import yaml
 
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 
 from ci_warehouse import GAMES, build  # noqa: E402
 from test_dbt_project import run_dbt  # noqa: E402
+
+from baw.config import SNAPSHOT_THROUGH_DATE  # noqa: E402
 
 Query = Callable[[str], list[tuple[Any, ...]]]
 Built = tuple[Path, subprocess.CompletedProcess[str]]
@@ -274,6 +277,27 @@ def test_unclassified_value_stops_what_depends_on_it(
         )
 
 
+def test_pitch_usage_is_a_share_of_every_pitch(query: Query) -> None:
+    """The slider was thrown at one count only, but its share is of the pitches at every count."""
+    rows = query(
+        "select pitch_type, sum(pitches), sum(sum(pitches)) over () "
+        "from baw_analytics.tbl_pitch_type_count "
+        "where pitcher_id = 668964 and team_id = 121 and season = 2026 and game_type = 'R' "
+        "and pitch_type != 'UN' group by 1 order by 1"
+    )
+
+    assert rows == [("FF", 40, 43), ("FS", 2, 43), ("SL", 1, 43)]
+
+
+def test_team_game_has_the_official_score(query: Query) -> None:
+    rows = query(
+        "select game_pk, is_home, runs, runs_allowed, is_win from baw_analytics.tbl_team_game "
+        "where game_pk in (823076, 823077, 823078) order by 1"
+    )
+
+    assert rows == [(823077, True, 2, 1, True), (823078, True, 1, 1, False)]
+
+
 def test_winners_and_unplayed_games(query: Query) -> None:
     rows = query(
         "select game_pk, is_completed, winning_team_id from baw_analytics.dim_game "
@@ -308,7 +332,7 @@ def test_every_published_column_is_contracted_and_described(
         if node["resource_type"] == "model" and node["schema"] == "baw_analytics"
     ]
 
-    assert len(published) == 6
+    assert len(published) == 11
     for model in published:
         assert model["contract"]["enforced"], model["name"]
         assert model["description"], model["name"]
@@ -364,12 +388,17 @@ def test_models_are_published_only_where_they_belong(query: Query) -> None:
     )
 
     assert rows == [
+        ("baw_analytics", "data_freshness", "BASE TABLE"),
         ("baw_analytics", "dim_game", "BASE TABLE"),
         ("baw_analytics", "dim_player", "BASE TABLE"),
         ("baw_analytics", "dim_team", "BASE TABLE"),
         ("baw_analytics", "dim_venue", "BASE TABLE"),
         ("baw_analytics", "fct_pitches", "BASE TABLE"),
         ("baw_analytics", "fct_plate_appearances", "BASE TABLE"),
+        ("baw_analytics", "tbl_pitch_type_count", "BASE TABLE"),
+        ("baw_analytics", "tbl_player_season", "BASE TABLE"),
+        ("baw_analytics", "tbl_team_game", "BASE TABLE"),
+        ("baw_analytics", "tbl_year_over_year", "BASE TABLE"),
         ("baw_intermediate", "int_pitch_flags", "VIEW"),
         ("baw_intermediate", "int_plate_appearances", "VIEW"),
         ("baw_intermediate", "pitch_descriptions", "BASE TABLE"),
@@ -380,3 +409,38 @@ def test_models_are_published_only_where_they_belong(query: Query) -> None:
         ("baw_staging", "stg_teams", "VIEW"),
         ("baw_staging", "stg_venues", "VIEW"),
     ]
+
+
+@pytest.mark.parametrize(
+    "mart",
+    ["tbl_pitch_type_count", "tbl_player_season", "tbl_team_game", "tbl_year_over_year"],
+)
+def test_empty_mart_is_noticed(built: Built, tmp_path: Path, mart: str) -> None:
+    shutil.copy(built[0] / "ci.duckdb", tmp_path / "ci.duckdb")
+    with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
+        connection.execute(f"delete from baw_analytics.{mart}")
+
+    result = run_dbt(
+        tmp_path, "test", "--target", "ci", "--select", "assert_marts_add_up_to_the_facts"
+    )
+
+    assert "FAIL 1 assert_marts_add_up_to_the_facts" in result.stdout
+
+
+def test_snapshot_that_ends_too_early_fails(raw_tables: Path, tmp_path: Path) -> None:
+    shutil.copy(raw_tables, tmp_path / "ci.duckdb")
+    with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
+        connection.execute("delete from baw_raw.statcast where game_date = date '2026-10-28'")
+        connection.execute("delete from baw_raw.games where official_date = date '2026-10-28'")
+
+    result = run_dbt(tmp_path, "build", "--target", "ci")
+
+    assert result.returncode != 0
+    assert "FAIL 1 assert_snapshot_reaches_its_last_date" in result.stdout
+    assert "ERROR=1 SKIP=0" in result.stdout
+
+
+def test_dbt_and_the_pipeline_expect_the_same_last_date() -> None:
+    project = yaml.safe_load((ROOT / "dbt_project.yml").read_text())
+
+    assert project["vars"]["snapshot_through_date"] == SNAPSHOT_THROUGH_DATE.isoformat()

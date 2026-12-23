@@ -11,6 +11,10 @@ flags:
   send_anonymous_usage_stats: false
   duckdb_float_as_double: true
 
+vars:
+  # The last date of the published snapshot. The same as SNAPSHOT_THROUGH_DATE in src/baw/config.py.
+  snapshot_through_date: "2026-10-28"
+
 models:
   baw:
     # Show descriptions in BigQuery, next to the columns they explain.

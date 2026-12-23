@@ -101,7 +101,16 @@ EVERY_PLAY = [
         woba_value="1.25",
         woba_denom="1",
     ),
-    ends("triple", launch_speed="94.9", bb_type="fly_ball"),
+    # The only slider of its pitcher, and the only pitch at this count.
+    ends(
+        "triple",
+        launch_speed="94.9",
+        bb_type="fly_ball",
+        pitch_type="SL",
+        pitch_name="Slider",
+        balls="2",
+        strikes="0",
+    ),
     ends("home_run", "ball", launch_speed="108.0", bb_type="fly_ball"),
     ends("field_out", launch_speed="70.0", bb_type="popup"),
     ends("field_error", bb_type="ground_ball"),
