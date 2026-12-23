@@ -8,3 +8,17 @@ test-paths: ["tests/dbt"]
 analysis-paths: ["analyses"]
 flags:
   send_anonymous_usage_stats: false
+  duckdb_float_as_double: true
+
+models:
+  baw:
+    # Show descriptions in BigQuery, next to the columns they explain.
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +schema: baw_staging
+      +materialized: view
+    marts:
+      +schema: baw_analytics
+      +materialized: table

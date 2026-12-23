@@ -14,12 +14,13 @@ uv run ruff format --check .
 uv run mypy src
 uv run pytest
 uv run dbt parse --profiles-dir profiles --target ci
+uv run python tests/ci_warehouse.py target/ci.duckdb
 uv run dbt build --profiles-dir profiles --target ci
 ```
 
-The `ci` target builds in DuckDB. The `dev` and `prod` targets build in BigQuery and read their
-project IDs from the environment. Copy `.env.example` to `.env`, fill in your project IDs,
-then run:
+The `ci` target builds in DuckDB, on a few made-up games that the real pipeline has loaded. The
+`dev` and `prod` targets build in BigQuery and read their project IDs from the environment. Copy
+`.env.example` to `.env`, fill in your project IDs, then run:
 
 ```bash
 uv run --env-file .env baw config --target dev
@@ -82,3 +83,12 @@ uv run --env-file .env baw freshness
 
 The outcome of every backfill and replay that finishes is kept in `baw_ops.ingestion_runs`, and
 every check result in `baw_ops.ingestion_reconciliation`.
+
+## Build the models
+
+dbt reads the published tables in `baw_raw`. It keeps cleaned views in `baw_staging`, and publishes
+facts and dimensions to `baw_analytics`:
+
+```bash
+uv run --env-file .env dbt build --profiles-dir profiles --target dev
+```

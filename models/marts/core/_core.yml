@@ -1,0 +1,560 @@
+version: 2
+
+# BigQuery and DuckDB name these two types differently. The other types have the same name on both.
+anchors:
+  - &float "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
+  - &timestamp "{{ 'timestamp' if target.type == 'bigquery' else 'timestamptz' }}"
+
+models:
+  - name: fct_pitches
+    description: >
+      One row per pitch, for every game type. Filter on game_type = 'R' for the regular season. Savant
+      also records automatic balls and strikes, which were called without a pitch being thrown, so
+      counting rows gives slightly more than the official pitch count.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: pitch_key
+        data_type: string
+        description: >
+          Unique ID of the pitch, made of the game, plate appearance and pitch number.
+        constraints: [{type: not_null}]
+        data_tests:
+          - unique
+      - name: plate_appearance_key
+        data_type: string
+        description: >
+          ID of the plate appearance, made of the game and its number. A few are cut short by the
+          third out and do not count as official plate appearances.
+        constraints: [{type: not_null}]
+      - name: game_pk
+        data_type: int64
+        description: "MLB's ID for the game."
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_game'), field: game_pk}}
+      - name: at_bat_number
+        data_type: int64
+        description: >
+          Order of the plate appearance in the game, from 1. Savant calls this the at-bat number.
+        constraints: [{type: not_null}]
+      - name: pitch_number
+        data_type: int64
+        description: 'Order of the pitch in the plate appearance, from 1.'
+        constraints: [{type: not_null}]
+      - name: game_date
+        data_type: date
+        description: 'Official date of the game. A suspended game keeps its original date.'
+        constraints: [{type: not_null}]
+      - name: season
+        data_type: int64
+        description: 'Season the game belongs to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: 'Kind of game, such as R for regular season. See dim_game.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - accepted_values: {arguments: {values: &game_types [E, S, R, A, F, D, L, W]}, config: {severity: warn}}
+      - name: batting_team_id
+        data_type: int64
+        description: >
+          Team at bat. Taken from the game, so a traded player keeps the team of each game. The
+          same in every season, so join dim_team on the key below.
+        constraints: [{type: not_null}]
+      - name: fielding_team_id
+        data_type: int64
+        description: "Team in the field, which is the pitcher's team."
+        constraints: [{type: not_null}]
+      - name: batting_team_season_key
+        data_type: string
+        description: 'Joins to dim_team for the team at bat, with the details of that season.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: fielding_team_season_key
+        data_type: string
+        description: >
+          Joins to dim_team for the team in the field, with the details of that season.
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: batter_id
+        data_type: int64
+        description: 'Player at bat.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: pitcher_id
+        data_type: int64
+        description: 'Player pitching.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_player'), field: player_id}}
+      - name: catcher_id
+        data_type: int64
+        description: 'Player catching.'
+      - name: first_base_id
+        data_type: int64
+        description: 'Player at first base.'
+      - name: second_base_id
+        data_type: int64
+        description: 'Player at second base.'
+      - name: third_base_id
+        data_type: int64
+        description: 'Player at third base.'
+      - name: shortstop_id
+        data_type: int64
+        description: 'Player at shortstop.'
+      - name: left_field_id
+        data_type: int64
+        description: 'Player in left field.'
+      - name: center_field_id
+        data_type: int64
+        description: 'Player in center field.'
+      - name: right_field_id
+        data_type: int64
+        description: 'Player in right field.'
+      - name: runner_on_first_id
+        data_type: int64
+        description: 'Runner on first base before the pitch.'
+      - name: runner_on_second_id
+        data_type: int64
+        description: 'Runner on second base before the pitch.'
+      - name: runner_on_third_id
+        data_type: int64
+        description: 'Runner on third base before the pitch.'
+      - name: batter_side
+        data_type: string
+        description: 'Side the batter hits from, L or R.'
+        constraints: [{type: not_null}]
+      - name: pitcher_hand
+        data_type: string
+        description: 'Hand the pitcher throws with, L or R.'
+        constraints: [{type: not_null}]
+      - name: inning
+        data_type: int64
+        description: 'Inning number.'
+        constraints: [{type: not_null}]
+      - name: inning_half
+        data_type: string
+        description: 'Top when the away team bats, Bot when the home team bats.'
+        constraints: [{type: not_null}]
+      - name: outs
+        data_type: int64
+        description: 'Outs before the pitch.'
+        constraints: [{type: not_null}]
+      - name: balls
+        data_type: int64
+        description: 'Balls in the count before the pitch.'
+        constraints: [{type: not_null}]
+      - name: strikes
+        data_type: int64
+        description: 'Strikes in the count before the pitch.'
+        constraints: [{type: not_null}]
+      - name: batting_score
+        data_type: int64
+        description: 'Runs of the team at bat before the pitch.'
+      - name: fielding_score
+        data_type: int64
+        description: 'Runs of the team in the field before the pitch.'
+      - name: batting_score_after
+        data_type: int64
+        description: 'Runs of the team at bat after the pitch.'
+      - name: pitch_type
+        data_type: string
+        description: >
+          Code of the pitch type, such as FF for a four-seam fastball. Empty if it was not
+          tracked.
+      - name: pitch_name
+        data_type: string
+        description: 'Name of the pitch type.'
+      - name: result_code
+        data_type: string
+        description: 'B for a ball, S for a strike, X for a ball in play.'
+        constraints: [{type: not_null}]
+      - name: description
+        data_type: string
+        description: 'What happened on the pitch, such as called_strike.'
+        constraints: [{type: not_null}]
+      - name: event
+        data_type: string
+        description: 'Result of the plate appearance, on its last pitch only.'
+      - name: play_description
+        data_type: string
+        description: 'Sentence describing the play, on the last pitch only.'
+      - name: release_speed
+        data_type: *float
+        description: 'Speed out of the hand, in mph.'
+      - name: effective_speed
+        data_type: *float
+        description: "Speed adjusted for the pitcher's extension, in mph."
+      - name: release_spin_rate
+        data_type: *float
+        description: 'Spin rate, in rpm.'
+      - name: spin_axis
+        data_type: *float
+        description: 'Spin axis, in degrees from 0 to 360.'
+      - name: release_extension
+        data_type: *float
+        description: 'Distance in front of the rubber at release, in feet.'
+      - name: release_pos_x
+        data_type: *float
+        description: "Horizontal release position from the catcher's view, in feet."
+      - name: release_pos_y
+        data_type: *float
+        description: 'Release distance from home plate, in feet.'
+      - name: release_pos_z
+        data_type: *float
+        description: 'Release height, in feet.'
+      - name: arm_angle
+        data_type: *float
+        description: 'Arm angle at release, in degrees.'
+      - name: horizontal_movement
+        data_type: *float
+        description: "Horizontal movement from the catcher's view, in feet."
+      - name: vertical_movement
+        data_type: *float
+        description: 'Vertical movement compared with a spinless pitch, in feet.'
+      - name: plate_x
+        data_type: *float
+        description: >
+          Horizontal position at the plate from the catcher's view, in feet. Measured at the front
+          of the plate through 2025, and at its middle from 2026.
+      - name: plate_z
+        data_type: *float
+        description: >
+          Height at the plate, in feet. Measured at the front of the plate through 2025, and at
+          its middle from 2026.
+      - name: strike_zone_top
+        data_type: *float
+        description: >
+          Top of the batter's strike zone, in feet. Set by an operator through 2025, and by the
+          automated ball-strike system from 2026.
+      - name: strike_zone_bottom
+        data_type: *float
+        description: >
+          Bottom of the batter's strike zone, in feet. Set by an operator through 2025, and by the
+          automated ball-strike system from 2026.
+      - name: zone
+        data_type: int64
+        description: >
+          Location code. 1 to 9 are inside the strike zone, and 11 to 14 are outside. The zone is
+          measured differently from 2026, so compare it across that year with care.
+      - name: vx0
+        data_type: *float
+        description: "Velocity toward the catcher's right at 50 feet, in feet per second."
+      - name: vy0
+        data_type: *float
+        description: >
+          Velocity toward the plate at 50 feet, in feet per second. Negative is toward the plate.
+      - name: vz0
+        data_type: *float
+        description: 'Upward velocity at 50 feet, in feet per second.'
+      - name: ax
+        data_type: *float
+        description: 'Acceleration in the x direction at 50 feet, in feet per second squared.'
+      - name: ay
+        data_type: *float
+        description: 'Acceleration in the y direction at 50 feet, in feet per second squared.'
+      - name: az
+        data_type: *float
+        description: 'Acceleration in the z direction at 50 feet, in feet per second squared.'
+      - name: bat_speed
+        data_type: *float
+        description: >
+          Speed of the bat's sweet spot, in mph. Empty for swings from before it was tracked.
+      - name: swing_length
+        data_type: *float
+        description: 'Distance the bat head travels, in feet.'
+      - name: attack_angle
+        data_type: *float
+        description: 'Vertical angle of the bat path at contact, in degrees.'
+      - name: attack_direction
+        data_type: *float
+        description: 'Horizontal angle of the bat path at contact, in degrees.'
+      - name: swing_path_tilt
+        data_type: *float
+        description: 'Tilt of the swing plane, in degrees.'
+      - name: batted_ball_type
+        data_type: string
+        description: 'Kind of batted ball, such as ground_ball.'
+      - name: launch_speed
+        data_type: *float
+        description: 'Speed off the bat, in mph. Also recorded for some foul balls.'
+      - name: launch_angle
+        data_type: *float
+        description: 'Vertical angle off the bat, in degrees.'
+      - name: launch_speed_angle
+        data_type: int64
+        description: 'Contact quality from 1, weak, to 6, barrel.'
+      - name: hit_distance
+        data_type: *float
+        description: 'Projected distance of the batted ball, in feet.'
+      - name: hit_coordinate_x
+        data_type: *float
+        description: "Horizontal position of the hit on Savant's field chart."
+      - name: hit_coordinate_y
+        data_type: *float
+        description: "Vertical position of the hit on Savant's field chart."
+      - name: hit_location
+        data_type: int64
+        description: 'Position number of the first fielder to touch the ball.'
+      - name: expected_batting_average
+        data_type: *float
+        description: >
+          Chance of a hit from launch speed and angle. Only batted balls have one, so a batting
+          average must also count strikeouts as 0.
+      - name: expected_woba
+        data_type: *float
+        description: >
+          Expected wOBA from launch speed and angle. Strikeouts, walks and hit batters have fixed
+          values, although no ball was hit.
+      - name: expected_slugging
+        data_type: *float
+        description: >
+          Expected slugging from launch speed and angle. Only batted balls have one, so an average
+          must also count strikeouts as 0.
+      - name: woba_value
+        data_type: *float
+        description: 'wOBA value of the result. Use it only where woba_denominator is 1.'
+      - name: woba_denominator
+        data_type: *float
+        description: '1 if the result counts toward wOBA.'
+      - name: run_expectancy_change
+        data_type: *float
+        description: "Change in the batting team's expected runs."
+      - name: home_win_expectancy_change
+        data_type: *float
+        description: "Change in the home team's chance of winning."
+      - name: infield_alignment
+        data_type: string
+        description: 'Positioning of the infield, such as Standard.'
+      - name: outfield_alignment
+        data_type: string
+        description: 'Positioning of the outfield, such as Standard.'
+      - name: times_through_order
+        data_type: int64
+        description: 'How many times the pitcher has faced the order, this time included.'
+
+  - name: dim_player
+    description: >
+      One row per player who appeared in a loaded game, at bat, pitching, in the field or on base.
+      Details are those of the latest load, not of each season.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: player_id
+        data_type: int64
+        description: "MLB's ID for the player."
+        constraints: [{type: not_null}]
+        data_tests:
+          - unique
+      - name: player_name
+        data_type: string
+        description: 'Full name.'
+        constraints: [{type: not_null}]
+      - name: position_code
+        data_type: string
+        description: 'Code of the primary position.'
+      - name: position_name
+        data_type: string
+        description: 'Name of the primary position.'
+      - name: position_type
+        data_type: string
+        description: 'Group of the primary position, such as Infielder.'
+      - name: bats
+        data_type: string
+        description: 'Side the player bats from: L, R, or S for both.'
+      - name: throws
+        data_type: string
+        description: 'Hand the player throws with.'
+
+  - name: dim_team
+    description: >
+      One row per team and season, with the details of that season.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: team_season_key
+        data_type: string
+        description: 'Unique ID of the team in a season. Facts and games join on this key.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - unique
+      - name: team_id
+        data_type: int64
+        description: "MLB's ID for the team. It stays the same when a team moves or is renamed."
+        constraints: [{type: not_null}]
+      - name: season
+        data_type: int64
+        description: 'Season the details belong to.'
+        constraints: [{type: not_null}]
+      - name: team_name
+        data_type: string
+        description: 'Full name in that season.'
+        constraints: [{type: not_null}]
+      - name: abbreviation
+        data_type: string
+        description: 'Short code in that season. Not unique: COL is both Colorado and Colombia.'
+      - name: location
+        data_type: string
+        description: 'City or place.'
+      - name: is_mlb_club
+        data_type: bool
+        description: >
+          True for the 30 MLB clubs. False for All-Star, national, college and minor-league teams.
+        constraints: [{type: not_null}]
+      - name: league_name
+        data_type: string
+        description: 'League.'
+      - name: division_name
+        data_type: string
+        description: 'Division.'
+
+  - name: dim_game
+    description: >
+      One row per scheduled game, including cancelled ones.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: game_pk
+        data_type: int64
+        description: "MLB's ID for the game."
+        constraints: [{type: not_null}]
+        data_tests:
+          - unique
+      - name: game_date
+        data_type: date
+        description: 'Official date. A suspended game keeps its original date.'
+        constraints: [{type: not_null}]
+      - name: start_time
+        data_type: *timestamp
+        description: 'Scheduled start, in UTC.'
+        constraints: [{type: not_null}]
+      - name: season
+        data_type: int64
+        description: 'Season the game belongs to.'
+        constraints: [{type: not_null}]
+      - name: game_type
+        data_type: string
+        description: >
+          E exhibition, S spring training, R regular season, A All-Star Game, F wild card, D
+          division series, L league championship, W World Series.
+        constraints: [{type: not_null}]
+        data_tests:
+          - accepted_values: {arguments: {values: *game_types}, config: {severity: warn}}
+      - name: game_type_name
+        data_type: string
+        description: 'Name of the game type.'
+        constraints: [{type: not_null}]
+      - name: is_completed
+        data_type: bool
+        description: 'True if the game was played to an official result.'
+        constraints: [{type: not_null}]
+      - name: status
+        data_type: string
+        description: 'Final status, such as Final or Cancelled.'
+        constraints: [{type: not_null}]
+      - name: away_team_id
+        data_type: int64
+        description: 'Visiting team.'
+        constraints: [{type: not_null}]
+      - name: home_team_id
+        data_type: int64
+        description: 'Home team.'
+        constraints: [{type: not_null}]
+      - name: away_team_season_key
+        data_type: string
+        description: 'Joins to dim_team for the visiting team.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: home_team_season_key
+        data_type: string
+        description: 'Joins to dim_team for the home team.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_team'), field: team_season_key}}
+      - name: away_score
+        data_type: int64
+        description: 'Runs of the visiting team.'
+      - name: home_score
+        data_type: int64
+        description: 'Runs of the home team.'
+      - name: away_hits
+        data_type: int64
+        description: 'Hits of the visiting team.'
+      - name: home_hits
+        data_type: int64
+        description: 'Hits of the home team.'
+      - name: winning_team_id
+        data_type: int64
+        description: >
+          ID of the team that won. Empty for a tie, or a game that was not completed. The same in every
+          season, so match dim_team on season too.
+      - name: last_inning
+        data_type: int64
+        description: 'Last inning played.'
+      - name: venue_id
+        data_type: int64
+        description: 'Ballpark.'
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_venue'), field: venue_id}}
+
+  - name: dim_venue
+    description: >
+      One row per ballpark. Names and distances are those of the latest load, not of each season.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: venue_id
+        data_type: int64
+        description: "MLB's ID for the ballpark."
+        constraints: [{type: not_null}]
+        data_tests:
+          - unique
+      - name: venue_name
+        data_type: string
+        description: 'Name of the ballpark.'
+        constraints: [{type: not_null}]
+      - name: city
+        data_type: string
+        description: 'City.'
+      - name: state
+        data_type: string
+        description: 'State or province.'
+      - name: country
+        data_type: string
+        description: 'Country.'
+      - name: latitude
+        data_type: *float
+        description: 'Latitude in degrees.'
+      - name: longitude
+        data_type: *float
+        description: 'Longitude in degrees.'
+      - name: time_zone
+        data_type: string
+        description: 'Time zone name, such as America/New_York.'
+      - name: turf_type
+        data_type: string
+        description: 'Playing surface.'
+      - name: roof_type
+        data_type: string
+        description: 'Kind of roof.'
+      - name: left_line_distance
+        data_type: int64
+        description: 'Distance to left field along the line, in feet.'
+      - name: left_center_distance
+        data_type: int64
+        description: 'Distance to left-center field, in feet.'
+      - name: center_distance
+        data_type: int64
+        description: 'Distance to center field, in feet.'
+      - name: right_center_distance
+        data_type: int64
+        description: 'Distance to right-center field, in feet.'
+      - name: right_line_distance
+        data_type: int64
+        description: 'Distance to right field along the line, in feet.'

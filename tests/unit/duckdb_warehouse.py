@@ -24,10 +24,10 @@ def _one_at_a_time[**P, R](method: Callable[P, R]) -> Callable[P, R]:
 
 
 class DuckDBWarehouse:
-    def __init__(self) -> None:
+    def __init__(self, path: str = ":memory:") -> None:
         # The pipeline makes calls from several threads, but a connection serves one at a time.
         self._lock = threading.RLock()
-        self.connection = duckdb.connect()
+        self.connection = duckdb.connect(path)
         self.connection.execute("set timezone = 'UTC'")
         self.lifetimes: dict[str, timedelta | None] = {}
         self.queries: list[str] = []

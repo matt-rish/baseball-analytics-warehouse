@@ -17,13 +17,18 @@ GAME_PK = 823078
 """The game in the Savant fixture."""
 
 
-def complete_game_csv(game_pk: int = GAME_PK, day: str = "2026-04-01") -> str:
-    """The Savant fixture, renumbered as a whole game with two batters and a 1-1 score."""
+def complete_game_csv(game_pk: int = GAME_PK, day: str = "2026-04-01", **columns: str) -> str:
+    """The Savant fixture, renumbered as a whole game with two batters and a 1-1 score.
+
+    `columns` replaces values in every row.
+    """
     rows = list(csv.DictReader(io.StringIO(SAVANT_CSV)))
     for row in rows:
         row["at_bat_number"] = str(int(row["at_bat_number"]) - 80)
         row["game_pk"] = str(game_pk)
         row["game_date"] = day
+        row["game_year"] = day[:4]
+        row |= columns
     file = io.StringIO()
     writer = csv.DictWriter(file, rows[0], quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writeheader()
