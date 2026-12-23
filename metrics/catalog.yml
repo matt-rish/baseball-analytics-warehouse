@@ -1,0 +1,259 @@
+# The 12 metrics of this warehouse. `baw metrics` computes each one with the SQL below and compares it
+# with an independent query in reference/, which reads only the raw data.
+#
+# formula         The calculation in words.
+# grain           For each table, the columns to group by, alone or together.
+# minimum_sample  Below this sample, show the value as uncertain or leave it out.
+# mart, fact      Two ways to compute the metric. The SQL of `mart` works on every mart under `grain`, because
+#                 they name their counts the same. Facts can also be cut by date, for example.
+# entity          What the check groups by.
+# split_by        A column that must always be grouped by as well.
+# {by}            Stands for all the columns that you group by, apart from split_by. Leave none out. If there
+#                 are none, write `over ()` instead of `over (partition by {by})`.
+#
+# An unknown pitch type is UN in tbl_pitch_type_count. In fct_pitches it is empty or UN.
+version: 1
+
+# Regular season. Use another game type only on purpose, and never mix them.
+default_filter: game_type = 'R'
+
+metrics:
+  - name: pitch_count
+    label: Pitch count
+    definition: Pitches thrown. Automatic balls and strikes are calls without a pitch, so they do not count.
+    formula: pitches
+    grain: &pitching
+      tbl_pitch_type_count: [pitcher_id, team_id, season, game_type, pitch_type, balls, strikes]
+      fct_pitches: [pitcher_id, fielding_team_id, batter_id, season, game_type, game_date, pitch_type, balls, strikes]
+    minimum_sample: 1
+    mart: {table: tbl_pitch_type_count, entity: pitcher_id, value: sum(pitches), sample: sum(pitches)}
+    fact: {table: fct_pitches, entity: pitcher_id, filter: not is_automatic, value: count(*), sample: count(*)}
+
+  - name: pitch_usage_rate
+    label: Pitch usage rate
+    definition: How much of what a pitcher throws is one pitch type.
+    formula: pitches of the type / pitches with a known type
+    grain:
+      tbl_pitch_type_count: [pitcher_id, team_id, season, game_type, balls, strikes]
+      fct_pitches: [pitcher_id, fielding_team_id, batter_id, season, game_type, game_date, balls, strikes]
+    minimum_sample: 100
+    notes: >
+      The share is of all pitches in the same group. Grouped by pitcher and count, for example, it says what
+      the pitcher throws in that count. Never filter on pitch_type, because that also shrinks the denominator.
+      Savant leaves pitchouts out, so its shares can be slightly higher. It also counts knuckle curves and slow
+      curves as curveballs.
+    mart:
+      table: tbl_pitch_type_count
+      entity: pitcher_id
+      split_by: pitch_type
+      filter: pitch_type != 'UN'
+      value: sum(pitches) / sum(sum(pitches)) over (partition by {by})
+      sample: sum(sum(pitches)) over (partition by {by})
+    fact:
+      table: fct_pitches
+      entity: pitcher_id
+      split_by: pitch_type
+      filter: not is_automatic and pitch_type is not null and pitch_type != 'UN'
+      value: count(*) / sum(count(*)) over (partition by {by})
+      sample: sum(count(*)) over (partition by {by})
+
+  - name: average_release_velocity
+    label: Average release velocity
+    definition: Average speed of a pitch when it leaves the hand, in miles per hour.
+    formula: sum of release speeds / pitches with a measured speed
+    grain: *pitching
+    minimum_sample: 50
+    notes: Compare pitchers within one pitch type. Over all types it mostly shows how often they throw fastballs.
+    mart:
+      table: tbl_pitch_type_count
+      entity: pitcher_id
+      value: sum(release_speed_total) / nullif(sum(tracked_pitches), 0)
+      sample: sum(tracked_pitches)
+    fact:
+      table: fct_pitches
+      entity: pitcher_id
+      filter: not is_automatic
+      value: avg(release_speed)
+      sample: count(release_speed)
+
+  - name: strike_rate
+    label: Strike rate
+    definition: Share of pitches that are a called strike, a swinging strike, a foul or put in play.
+    formula: strikes / pitches
+    grain: *pitching
+    minimum_sample: 100
+    mart:
+      table: tbl_pitch_type_count
+      entity: pitcher_id
+      value: sum(strikes_thrown) / nullif(sum(pitches), 0)
+      sample: sum(pitches)
+    fact:
+      table: fct_pitches
+      entity: pitcher_id
+      filter: not is_automatic
+      value: count(case when is_strike then 1 end) / nullif(count(*), 0)
+      sample: count(*)
+
+  - name: whiff_rate
+    label: Whiff rate
+    definition: Share of swings that miss. A foul tip counts as a miss, as it does on Baseball Savant.
+    formula: whiffs / swings
+    grain: *pitching
+    minimum_sample: 50
+    mart:
+      table: tbl_pitch_type_count
+      entity: pitcher_id
+      value: sum(whiffs) / nullif(sum(swings), 0)
+      sample: sum(swings)
+    fact:
+      table: fct_pitches
+      entity: pitcher_id
+      value: count(case when is_whiff then 1 end) / nullif(count(case when is_swing then 1 end), 0)
+      sample: count(case when is_swing then 1 end)
+
+  - name: chase_rate
+    label: Chase rate
+    definition: Share of pitches outside the strike zone (Savant zones 11 to 14) that the batter swings at.
+    formula: swings outside the zone / pitches outside the zone
+    grain: *pitching
+    minimum_sample: 50
+    notes: >
+      Do not compare 2026 with earlier seasons. MLB changed how it measures the strike zone and where a pitch
+      crosses the plate in 2026, so different pitches count as outside.
+    mart:
+      table: tbl_pitch_type_count
+      entity: pitcher_id
+      value: sum(swings_out_of_zone) / nullif(sum(pitches_out_of_zone), 0)
+      sample: sum(pitches_out_of_zone)
+    fact:
+      table: fct_pitches
+      entity: pitcher_id
+      filter: not is_automatic
+      value: >
+        count(case when is_out_of_zone and is_swing then 1 end)
+        / nullif(count(case when is_out_of_zone then 1 end), 0)
+      sample: count(case when is_out_of_zone then 1 end)
+
+  - name: plate_appearances
+    label: Plate appearances
+    definition: Completed turns at bat, as MLB counts them.
+    formula: plate appearances
+    grain: &batting
+      tbl_player_season: [batter_id, season, game_type]
+      tbl_team_game: [team_id, opponent_team_id, is_home, season, game_type, game_date]
+      fct_plate_appearances: [batter_id, batting_team_id, pitcher_hand, season, game_type, game_date]
+    minimum_sample: 1
+    notes: >
+      A turn that ends early, because a runner makes the third out or scores the winning run, does not count.
+    mart: {table: tbl_player_season, entity: batter_id, value: sum(plate_appearances), sample: sum(plate_appearances)}
+    fact: {table: fct_plate_appearances, entity: batter_id, value: count(*), sample: count(*)}
+
+  - name: batting_average
+    label: Batting average
+    definition: Hits per at-bat.
+    formula: hits / at-bats
+    grain: *batting
+    minimum_sample: 50
+    notes: Empty for a player without an at-bat, where MLB shows .000.
+    mart:
+      table: tbl_player_season
+      entity: batter_id
+      value: sum(hits) / nullif(sum(at_bats), 0)
+      sample: sum(at_bats)
+    fact:
+      table: fct_plate_appearances
+      entity: batter_id
+      value: count(case when is_hit then 1 end) / nullif(count(case when is_at_bat then 1 end), 0)
+      sample: count(case when is_at_bat then 1 end)
+
+  - name: on_base_percentage
+    label: On-base percentage
+    definition: How often a batter reaches base by a hit, a walk or a hit by pitch.
+    formula: (hits + walks + hit by pitches) / (at-bats + walks + hit by pitches + sacrifice flies)
+    grain: *batting
+    minimum_sample: 50
+    notes: Empty for a player with nothing but sacrifice bunts or interference, where MLB shows .000.
+    mart:
+      table: tbl_player_season
+      entity: batter_id
+      value: >
+        sum(hits + walks + hit_by_pitches)
+        / nullif(sum(at_bats + walks + hit_by_pitches + sacrifice_flies), 0)
+      sample: sum(at_bats + walks + hit_by_pitches + sacrifice_flies)
+    fact:
+      table: fct_plate_appearances
+      entity: batter_id
+      value: >
+        count(case when is_hit or is_walk or is_hit_by_pitch then 1 end)
+        / nullif(count(case when is_at_bat or is_walk or is_hit_by_pitch or is_sacrifice_fly then 1 end), 0)
+      sample: count(case when is_at_bat or is_walk or is_hit_by_pitch or is_sacrifice_fly then 1 end)
+
+  - name: slugging_percentage
+    label: Slugging percentage
+    definition: Bases gained on hits per at-bat.
+    formula: total bases / at-bats
+    grain: *batting
+    minimum_sample: 50
+    notes: Empty for a player without an at-bat, where MLB shows .000.
+    mart:
+      table: tbl_player_season
+      entity: batter_id
+      value: sum(total_bases) / nullif(sum(at_bats), 0)
+      sample: sum(at_bats)
+    fact:
+      table: fct_plate_appearances
+      entity: batter_id
+      value: sum(total_bases) / nullif(count(case when is_at_bat then 1 end), 0)
+      sample: count(case when is_at_bat then 1 end)
+
+  - name: ops
+    label: OPS
+    definition: On-base percentage plus slugging percentage.
+    formula: on-base percentage + slugging percentage
+    grain: *batting
+    minimum_sample: 50
+    notes: >
+      The two parts have different denominators, so add up the counts first. Never average OPS over rows. Empty
+      for a player without an at-bat, where MLB shows the on-base percentage alone.
+    mart:
+      table: tbl_player_season
+      entity: batter_id
+      value: >
+        sum(hits + walks + hit_by_pitches)
+        / nullif(sum(at_bats + walks + hit_by_pitches + sacrifice_flies), 0)
+        + sum(total_bases) / nullif(sum(at_bats), 0)
+      sample: sum(at_bats)
+    fact:
+      table: fct_plate_appearances
+      entity: batter_id
+      value: >
+        count(case when is_hit or is_walk or is_hit_by_pitch then 1 end)
+        / nullif(count(case when is_at_bat or is_walk or is_hit_by_pitch or is_sacrifice_fly then 1 end), 0)
+        + sum(total_bases) / nullif(count(case when is_at_bat then 1 end), 0)
+      sample: count(case when is_at_bat then 1 end)
+
+  - name: hard_hit_rate
+    label: Hard-hit rate
+    definition: Share of batted balls that leave the bat at 95 mph or more.
+    formula: batted balls at 95 mph or more / batted balls with a measured exit velocity
+    grain:
+      tbl_player_season: [batter_id, season, game_type]
+      tbl_team_game: [team_id, opponent_team_id, is_home, season, game_type, game_date]
+      tbl_pitch_type_count: [pitcher_id, team_id, season, game_type, pitch_type, balls, strikes]
+      fct_plate_appearances: [batter_id, pitcher_id, batting_team_id, fielding_team_id, season, game_type, game_date]
+    minimum_sample: 25
+    notes: >
+      In tbl_pitch_type_count, the team is the one in the field. In tbl_team_game, it is the one at bat.
+      Savant's leaderboards divide by all batted balls, so theirs can be slightly lower.
+    mart:
+      table: tbl_player_season
+      entity: batter_id
+      value: sum(hard_hit_balls) / nullif(sum(tracked_batted_balls), 0)
+      sample: sum(tracked_batted_balls)
+    fact:
+      table: fct_plate_appearances
+      entity: batter_id
+      value: >
+        count(case when is_hard_hit then 1 end)
+        / nullif(count(case when is_batted_ball and launch_speed is not null then 1 end), 0)
+      sample: count(case when is_batted_ball and launch_speed is not null then 1 end)

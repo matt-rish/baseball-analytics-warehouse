@@ -1,0 +1,22 @@
+version: 2
+
+unit_tests:
+  - name: only_a_completed_game_has_a_winner
+    model: dim_game
+    given:
+      - input: ref('stg_games')
+        format: csv
+        rows: |
+          game_pk,season,status_code,away_team_id,home_team_id,away_score,home_score
+          1,2026,F,115,141,3,2
+          2,2026,F,115,141,2,3
+          3,2026,F,115,141,4,4
+          4,2026,C,115,141,1,0
+    expect:
+      format: csv
+      rows: |
+        game_pk,is_completed,winning_team_id,away_team_season_key,home_team_season_key
+        1,true,115,115-2026,141-2026
+        2,true,141,115-2026,141-2026
+        3,true,,115-2026,141-2026
+        4,false,,115-2026,141-2026

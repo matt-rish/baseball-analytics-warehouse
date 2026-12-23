@@ -1,0 +1,294 @@
+version: 2
+
+# Every source column has a different value, so a column taken from the wrong place is noticed.
+unit_tests:
+  - name: every_pitch_column_keeps_its_meaning
+    model: stg_statcast
+    given:
+      - input: source('baw_raw', 'statcast')
+        rows:
+          - game_pk: 1
+            at_bat_number: 2
+            pitch_number: 3
+            game_date: 2026-04-05
+            game_year: 5
+            game_type: v6
+            batter: 7
+            pitcher: 8
+            fielder_2: 9
+            fielder_3: 10
+            fielder_4: 11
+            fielder_5: 12
+            fielder_6: 13
+            fielder_7: 14
+            fielder_8: 15
+            fielder_9: 16
+            on_1b: 17
+            on_2b: 18
+            on_3b: 19
+            stand: v20
+            p_throws: v21
+            inning: 22
+            inning_topbot: v23
+            outs_when_up: 24
+            balls: 25
+            strikes: 26
+            bat_score: 27
+            fld_score: 28
+            post_bat_score: 29
+            pitch_type: v30
+            pitch_name: v31
+            type: v32
+            description: v33
+            events: v34
+            des: v35
+            release_speed: 36.5
+            effective_speed: 37.5
+            release_spin_rate: 38.5
+            spin_axis: 39.5
+            release_extension: 40.5
+            release_pos_x: 41.5
+            release_pos_y: 42.5
+            release_pos_z: 43.5
+            arm_angle: 44.5
+            pfx_x: 45.5
+            pfx_z: 46.5
+            plate_x: 47.5
+            plate_z: 48.5
+            sz_top: 49.5
+            sz_bot: 50.5
+            zone: 51
+            vx0: 52.5
+            vy0: 53.5
+            vz0: 54.5
+            ax: 55.5
+            ay: 56.5
+            az: 57.5
+            bat_speed: 58.5
+            swing_length: 59.5
+            attack_angle: 60.5
+            attack_direction: 61.5
+            swing_path_tilt: 62.5
+            bb_type: v63
+            launch_speed: 64.5
+            launch_angle: 65.5
+            launch_speed_angle: 66
+            hit_distance_sc: 67.5
+            hc_x: 68.5
+            hc_y: 69.5
+            hit_location: 70
+            estimated_ba_using_speedangle: 71.5
+            estimated_woba_using_speedangle: 72.5
+            estimated_slg_using_speedangle: 73.5
+            woba_value: 74.5
+            woba_denom: 75.5
+            delta_run_exp: 76.5
+            delta_home_win_exp: 77.5
+            if_fielding_alignment: v78
+            of_fielding_alignment: v79
+            n_thruorder_pitcher: 80
+    expect:
+      rows:
+        - pitch_key: 1-2-3
+          plate_appearance_key: 1-2
+          game_pk: 1
+          at_bat_number: 2
+          pitch_number: 3
+          game_date: 2026-04-05
+          season: 5
+          game_type: v6
+          batter_id: 7
+          pitcher_id: 8
+          catcher_id: 9
+          first_base_id: 10
+          second_base_id: 11
+          third_base_id: 12
+          shortstop_id: 13
+          left_field_id: 14
+          center_field_id: 15
+          right_field_id: 16
+          runner_on_first_id: 17
+          runner_on_second_id: 18
+          runner_on_third_id: 19
+          batter_side: v20
+          pitcher_hand: v21
+          inning: 22
+          inning_half: v23
+          outs: 24
+          balls: 25
+          strikes: 26
+          batting_score: 27
+          fielding_score: 28
+          batting_score_after: 29
+          pitch_type: v30
+          pitch_name: v31
+          result_code: v32
+          description: v33
+          event: v34
+          play_description: v35
+          release_speed: 36.5
+          effective_speed: 37.5
+          release_spin_rate: 38.5
+          spin_axis: 39.5
+          release_extension: 40.5
+          release_pos_x: 41.5
+          release_pos_y: 42.5
+          release_pos_z: 43.5
+          arm_angle: 44.5
+          horizontal_movement: 45.5
+          vertical_movement: 46.5
+          plate_x: 47.5
+          plate_z: 48.5
+          strike_zone_top: 49.5
+          strike_zone_bottom: 50.5
+          zone: 51
+          vx0: 52.5
+          vy0: 53.5
+          vz0: 54.5
+          ax: 55.5
+          ay: 56.5
+          az: 57.5
+          bat_speed: 58.5
+          swing_length: 59.5
+          attack_angle: 60.5
+          attack_direction: 61.5
+          swing_path_tilt: 62.5
+          batted_ball_type: v63
+          launch_speed: 64.5
+          launch_angle: 65.5
+          launch_speed_angle: 66
+          hit_distance: 67.5
+          hit_coordinate_x: 68.5
+          hit_coordinate_y: 69.5
+          hit_location: 70
+          expected_batting_average: 71.5
+          expected_woba: 72.5
+          expected_slugging: 73.5
+          woba_value: 74.5
+          woba_denominator: 75.5
+          run_expectancy_change: 76.5
+          home_win_expectancy_change: 77.5
+          infield_alignment: v78
+          outfield_alignment: v79
+          times_through_order: 80
+
+  - name: every_game_column_keeps_its_meaning
+    model: stg_games
+    given:
+      - input: source('baw_raw', 'games')
+        rows:
+          - game_pk: 1
+            official_date: 2026-04-03
+            season: 3
+            game_type: v4
+            status_code: v5
+            status: v6
+            away_team_id: 7
+            home_team_id: 8
+            away_score: 9
+            home_score: 10
+            away_hits: 11
+            home_hits: 12
+            last_inning: 13
+            venue_id: 14
+    expect:
+      rows:
+        - game_pk: 1
+          game_date: 2026-04-03
+          season: 3
+          game_type: v4
+          status_code: v5
+          status: v6
+          away_team_id: 7
+          home_team_id: 8
+          away_score: 9
+          home_score: 10
+          away_hits: 11
+          home_hits: 12
+          last_inning: 13
+          venue_id: 14
+
+  - name: every_team_column_keeps_its_meaning
+    model: stg_teams
+    given:
+      - input: source('baw_raw', 'teams')
+        rows:
+          - team_id: 1
+            season: 2
+            name: v3
+            abbreviation: v4
+            location_name: v5
+            sport_id: 6
+            league_name: v7
+            division_name: v8
+    expect:
+      rows:
+        - team_season_key: 1-2
+          team_id: 1
+          season: 2
+          team_name: v3
+          abbreviation: v4
+          location: v5
+          sport_id: 6
+          league_name: v7
+          division_name: v8
+
+  - name: every_player_column_keeps_its_meaning
+    model: stg_players
+    given:
+      - input: source('baw_raw', 'players')
+        rows:
+          - player_id: 1
+            full_name: v2
+            primary_position_code: v3
+            primary_position_name: v4
+            primary_position_type: v5
+            bat_side_code: v6
+            pitch_hand_code: v7
+    expect:
+      rows:
+        - player_id: 1
+          player_name: v2
+          position_code: v3
+          position_name: v4
+          position_type: v5
+          bats: v6
+          throws: v7
+
+  - name: every_venue_column_keeps_its_meaning
+    model: stg_venues
+    given:
+      - input: source('baw_raw', 'venues')
+        rows:
+          - venue_id: 1
+            name: v2
+            city: v3
+            state: v4
+            country: v5
+            latitude: 6.5
+            longitude: 7.5
+            time_zone_id: v8
+            turf_type: v9
+            roof_type: v10
+            left_line: 11
+            left_center: 12
+            center: 13
+            right_center: 14
+            right_line: 15
+    expect:
+      rows:
+        - venue_id: 1
+          venue_name: v2
+          city: v3
+          state: v4
+          country: v5
+          latitude: 6.5
+          longitude: 7.5
+          time_zone: v8
+          turf_type: v9
+          roof_type: v10
+          left_line_distance: 11
+          left_center_distance: 12
+          center_distance: 13
+          right_center_distance: 14
+          right_line_distance: 15
