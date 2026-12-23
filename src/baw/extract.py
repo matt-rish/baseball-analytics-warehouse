@@ -12,18 +12,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from baw.contracts import StatcastBatch, schema_fingerprint
+from baw.contracts import PLAYER_COLUMNS, StatcastBatch, schema_fingerprint
 from baw.manifest import ExtractedObject, Manifest
 from baw.references import COMPLETED, games_table, players_table, teams_table, venues_table
 from baw.sources import MlbStats, Savant
 from baw.store import ObjectStore
-
-PLAYER_COLUMNS = (
-    "batter",
-    "pitcher",
-    *(f"fielder_{position}" for position in range(2, 10)),
-    *(f"on_{base}" for base in ("1b", "2b", "3b")),
-)
 
 SAVANT_WORKERS = 2
 """Savant stalled and returned empty files when sent four requests at once."""

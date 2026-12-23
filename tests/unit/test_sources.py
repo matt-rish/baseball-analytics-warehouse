@@ -139,6 +139,15 @@ def test_players_are_requested_in_batches() -> None:
     assert [len(params["personIds"].split(",")) for _, params in web.requests] == [100, 50]
 
 
+def test_schedule_asks_for_line_scores() -> None:
+    web = FakeWeb([response({"dates": []})])
+
+    MlbStats(web.client()).schedule(DAY, DAY)
+
+    [(_, params)] = web.requests
+    assert params["hydrate"] == "linescore"
+
+
 def test_unexpected_mlb_reply_is_retried() -> None:
     unexpected = [response("<html>"), response("[]"), response({"message": "try later"})]
     web = FakeWeb([*unexpected, response({"dates": []})])

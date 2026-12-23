@@ -123,6 +123,7 @@ name = "baw"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "google-cloud-bigquery" },
     { name = "google-cloud-storage" },
     { name = "pandas" },
     { name = "pyarrow" },
@@ -137,6 +138,7 @@ dev = [
     { name = "dbt-bigquery" },
     { name = "dbt-core" },
     { name = "dbt-duckdb" },
+    { name = "duckdb" },
     { name = "mypy" },
     { name = "pandas-stubs" },
     { name = "pytest" },
@@ -146,6 +148,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "google-cloud-bigquery", specifier = ">=3.40,<4" },
     { name = "google-cloud-storage", specifier = ">=3,<4" },
     { name = "pandas", specifier = ">=3,<4" },
     { name = "pyarrow", specifier = ">=27,<28" },
@@ -160,6 +163,7 @@ dev = [
     { name = "dbt-bigquery", specifier = ">=1.12,<1.13" },
     { name = "dbt-core", specifier = ">=1.12,<1.13" },
     { name = "dbt-duckdb", specifier = ">=1.12,<1.13" },
+    { name = "duckdb", specifier = ">=2,<3" },
     { name = "mypy", specifier = ">=2.5,<3" },
     { name = "pandas-stubs", specifier = ">=3,<4" },
     { name = "pytest", specifier = ">=9,<10" },

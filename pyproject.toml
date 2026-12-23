@@ -6,6 +6,7 @@ readme = "README.md"
 authors = [{ name = "Matthew Rish" }]
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "google-cloud-bigquery>=3.40,<4",
     "google-cloud-storage>=3,<4",
     "pandas>=3,<4",
     "pyarrow>=27,<28",
@@ -24,6 +25,7 @@ dev = [
     "dbt-bigquery>=1.12,<1.13",
     "dbt-core>=1.12,<1.13",
     "dbt-duckdb>=1.12,<1.13",
+    "duckdb>=2,<3",
     "mypy>=2.5,<3",
     "pandas-stubs>=3,<4",
     "pytest>=9,<10",
@@ -33,6 +35,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
+pythonpath = ["tests/unit"]
 addopts = "--strict-markers"
 
 [tool.ruff]

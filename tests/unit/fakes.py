@@ -1,5 +1,7 @@
 """Stand-ins for the source websites, used at the HTTP boundary."""
 
+import csv
+import io
 import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -7,10 +9,31 @@ from typing import Any
 
 import requests
 
-from baw.sources import HttpClient
+from baw.sources import SAVANT_CSV_URL, HttpClient
 
 SAVANT_CSV = (Path(__file__).parents[1] / "fixtures/savant/2026-04-01.csv").read_text()
 SAVANT_HEADER = SAVANT_CSV.splitlines()[0] + "\n"
+GAME_PK = 823078
+"""The game in the Savant fixture."""
+
+
+def complete_game_csv(game_pk: int = GAME_PK, day: str = "2026-04-01") -> str:
+    """The Savant fixture, renumbered as a whole game with two batters and a 1-1 score."""
+    rows = list(csv.DictReader(io.StringIO(SAVANT_CSV)))
+    for row in rows:
+        row["at_bat_number"] = str(int(row["at_bat_number"]) - 80)
+        row["game_pk"] = str(game_pk)
+        row["game_date"] = day
+    file = io.StringIO()
+    writer = csv.DictWriter(file, rows[0], quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return file.getvalue()
+
+
+def add_column(text: str) -> str:
+    header, *rows = text.splitlines()
+    return "\n".join([f'{header},"new_metric"', *(f'{row},"1"' for row in rows)]) + "\n"
 
 
 def response(body: str | dict[str, Any], status: int = 200) -> requests.Response:
@@ -64,6 +87,29 @@ def game(
         "season": official_date[:4],
         "gameType": "R",
         "status": {"codedGameState": code, "detailedState": status},
-        "teams": {"away": {"team": {"id": away}}, "home": {"team": {"id": home}}},
+        "teams": {
+            "away": {"team": {"id": away}, "score": 1},
+            "home": {"team": {"id": home}, "score": 1},
+        },
+        "linescore": {
+            "currentInning": 11,
+            "isTopInning": False,
+            "teams": {"away": {"hits": 0}, "home": {"hits": 0}},
+        },
         "venue": {"id": 14},
     } | overrides
+
+
+def one_game(url: str, params: dict[str, Any]) -> requests.Response:
+    """Answer with the game in the Savant fixture and complete reference data."""
+    if url == SAVANT_CSV_URL:
+        return response(complete_game_csv())
+    if url.endswith("/schedule"):
+        return response({"dates": [{"games": [game(GAME_PK)]}]})
+    if url.endswith("/teams"):
+        clubs = [{"id": id_, "season": 2026, "name": str(id_)} for id_ in (115, 141)]
+        return response({"teams": clubs})
+    if url.endswith("/people"):
+        ids = params["personIds"].split(",")
+        return response({"people": [{"id": int(id_), "fullName": id_} for id_ in ids]})
+    return response({"venues": [{"id": 14, "name": "Rogers Centre"}]})

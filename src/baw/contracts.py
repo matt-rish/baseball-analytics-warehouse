@@ -159,6 +159,14 @@ STATCAST_SCHEMA = pa.schema(
 
 PITCH_KEY = ("game_pk", "at_bat_number", "pitch_number")
 
+PLAYER_COLUMNS = (
+    "batter",
+    "pitcher",
+    *(f"fielder_{position}" for position in range(2, 10)),
+    *(f"on_{base}" for base in ("1b", "2b", "3b")),
+)
+"""Every column that holds a player ID."""
+
 
 class SchemaContractError(ValueError):
     """Raised when source data cannot be read into its pinned schema."""

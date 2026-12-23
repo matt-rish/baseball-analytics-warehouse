@@ -8,7 +8,7 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 import requests
-from fakes import SAVANT_CSV, SAVANT_HEADER, FakeWeb, game, response
+from fakes import GAME_PK, SAVANT_CSV, SAVANT_HEADER, FakeWeb, game, response
 from pybaseball.datasources.statcast import get_statcast_data_from_csv
 
 from baw.contracts import STATCAST_SCHEMA, coerce_statcast
@@ -20,10 +20,6 @@ from baw.store import LocalStore, ObjectExistsError
 START, END = date(2026, 4, 1), date(2026, 4, 3)
 NOW = datetime(2026, 12, 22, 21, 5, tzinfo=UTC)
 PITCHES = len(SAVANT_CSV.splitlines()) - 1
-
-
-GAME_PK = 823078
-"""The game in the Savant fixture."""
 
 
 def answer(url: str, params: dict[str, Any]) -> requests.Response:

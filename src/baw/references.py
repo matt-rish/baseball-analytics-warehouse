@@ -13,6 +13,9 @@ Record = Mapping[str, Any]
 COMPLETED = "F"
 """The status code of a finished game. Postponed and cancelled games also count as "Final"."""
 
+HALVES = {True: "Top", False: "Bot"}
+"""Half-innings by the API's `isTopInning`, named as Statcast names them."""
+
 GAME_SCHEMA = pa.schema(
     [
         pa.field("game_pk", pa.int64(), nullable=False),
@@ -26,6 +29,10 @@ GAME_SCHEMA = pa.schema(
         pa.field("home_team_id", pa.int64(), nullable=False),
         pa.field("away_score", pa.int64()),
         pa.field("home_score", pa.int64()),
+        pa.field("away_hits", pa.int64()),
+        pa.field("home_hits", pa.int64()),
+        pa.field("last_inning", pa.int64()),
+        pa.field("last_half", pa.string()),
         pa.field("venue_id", pa.int64(), nullable=False),
     ]
 )
@@ -102,6 +109,10 @@ def games_table(listings: Iterable[Record], start: date, end: date) -> pa.Table:
             "home_team_id": game["teams"]["home"]["team"]["id"],
             "away_score": game["teams"]["away"].get("score"),
             "home_score": game["teams"]["home"].get("score"),
+            "away_hits": _nested(game, "linescore", "teams", "away", "hits"),
+            "home_hits": _nested(game, "linescore", "teams", "home", "hits"),
+            "last_inning": _nested(game, "linescore", "currentInning"),
+            "last_half": HALVES.get(_nested(game, "linescore", "isTopInning")),
             "venue_id": game["venue"]["id"],
         }
         for game in games

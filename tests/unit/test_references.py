@@ -53,6 +53,21 @@ def test_tied_game_has_scores_and_no_winner() -> None:
     assert (row["away_score"], row["home_score"]) == (4, 4)
 
 
+def test_line_score_is_read_and_may_be_missing() -> None:
+    linescore = {
+        "currentInning": 9,
+        "isTopInning": True,
+        "teams": {"away": {"hits": 7}, "home": {"hits": 5}},
+    }
+    listings = [game(1, linescore=linescore), game(2, code="C", linescore=None)]
+
+    played, cancelled = games_table(listings, *APRIL).to_pylist()
+
+    columns = ("last_inning", "last_half", "away_hits", "home_hits")
+    assert [played[column] for column in columns] == [9, "Top", 7, 5]
+    assert [cancelled[column] for column in columns] == [None] * 4
+
+
 @pytest.mark.parametrize("missing", [{}, {"league": None, "division": None}, {"league": {}}])
 def test_team_without_a_league_or_division(missing: dict[str, Any]) -> None:
     [row] = teams_table([{"id": 343, "season": 2026, "name": "Huskies"} | missing]).to_pylist()

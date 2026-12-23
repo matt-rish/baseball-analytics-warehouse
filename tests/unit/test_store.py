@@ -2,9 +2,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from google.api_core.exceptions import PreconditionFailed
+from google.api_core.exceptions import NotFound, PreconditionFailed
 
-from baw.store import GcsStore, LocalStore, ObjectExistsError, ObjectStore
+from baw.store import (
+    GcsStore,
+    LocalStore,
+    ObjectExistsError,
+    ObjectMissingError,
+    ObjectStore,
+)
 
 
 class FakeBucket:
@@ -30,6 +36,8 @@ class FakeBlob:
         self._bucket.objects[self._path] = data
 
     def download_as_bytes(self) -> bytes:
+        if self._path not in self._bucket.objects:
+            raise NotFound("no such object")
         return self._bucket.objects[self._path]
 
 
@@ -42,6 +50,11 @@ def test_written_data_can_be_read_back(store: ObjectStore) -> None:
     store.write("runs/one/data.parquet", b"first")
 
     assert store.read("runs/one/data.parquet") == b"first"
+
+
+def test_missing_object_is_reported_by_name(store: ObjectStore) -> None:
+    with pytest.raises(ObjectMissingError, match="runs/one/data.parquet"):
+        store.read("runs/one/data.parquet")
 
 
 def test_objects_cannot_be_overwritten(store: ObjectStore) -> None:

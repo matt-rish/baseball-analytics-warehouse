@@ -133,6 +133,7 @@ class MlbStats:
             "sportId": MLB_SPORT_ID,
             "startDate": start.isoformat(),
             "endDate": end.isoformat(),
+            "hydrate": "linescore",
         }
         days = self._get("schedule", params, "dates")
         return [game for day in days for game in day["games"]]

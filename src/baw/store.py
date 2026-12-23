@@ -5,12 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from google.api_core.exceptions import PreconditionFailed
-from google.cloud import storage
+from google.api_core.exceptions import NotFound, PreconditionFailed
+from google.cloud.storage import Bucket
 
 
 class ObjectExistsError(RuntimeError):
     """Raised when a path has already been written."""
+
+
+class ObjectMissingError(RuntimeError):
+    """Raised when a path has never been written."""
 
 
 class ObjectStore(Protocol):
@@ -41,14 +45,17 @@ class LocalStore:
             raise
 
     def read(self, path: str) -> bytes:
-        return (self._root / path).read_bytes()
+        try:
+            return (self._root / path).read_bytes()
+        except FileNotFoundError as error:
+            raise ObjectMissingError(self.uri(path)) from error
 
     def uri(self, path: str) -> str:
         return str(self._root / path)
 
 
 class GcsStore:
-    def __init__(self, bucket: storage.Bucket) -> None:
+    def __init__(self, bucket: Bucket) -> None:
         self._bucket = bucket
 
     def write(self, path: str, data: bytes) -> None:
@@ -61,7 +68,10 @@ class GcsStore:
             raise ObjectExistsError(self.uri(path)) from error
 
     def read(self, path: str) -> bytes:
-        data: bytes = self._bucket.blob(path).download_as_bytes()
+        try:
+            data: bytes = self._bucket.blob(path).download_as_bytes()
+        except NotFound as error:
+            raise ObjectMissingError(self.uri(path)) from error
         return data
 
     def uri(self, path: str) -> str:

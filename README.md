@@ -33,3 +33,24 @@ row counts and checksums. This needs network access but no cloud credentials:
 ```bash
 uv run baw extract --start 2026-04-01 --end 2026-04-01 --output .cache/extracts
 ```
+
+## Cloud setup
+
+Needs a Google Cloud project with billing, the
+[gcloud CLI](https://cloud.google.com/sdk/docs/install), and your project IDs in `.env`. Sign in,
+then turn on the BigQuery and Cloud Storage APIs and create the five datasets and the private
+bucket that holds the extracts. It is safe to run the script again:
+
+```bash
+gcloud auth login
+gcloud auth application-default login
+set -a; source .env; set +a
+scripts/cloud/bootstrap.sh dev
+```
+
+Check the BigQuery and Cloud Storage code against the dev project. This writes a few
+small files and temporary tables, then removes them:
+
+```bash
+uv run --env-file .env pytest tests/cloud
+```
