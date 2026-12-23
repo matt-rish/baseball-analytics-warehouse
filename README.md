@@ -24,3 +24,12 @@ then run:
 ```bash
 uv run --env-file .env baw config --target dev
 ```
+
+## Extract
+
+Download pitches and reference data for a date range into local Parquet files, with a manifest of
+row counts and checksums. This needs network access but no cloud credentials:
+
+```bash
+uv run baw extract --start 2026-04-01 --end 2026-04-01 --output .cache/extracts
+```

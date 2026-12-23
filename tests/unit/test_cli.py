@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import pytest
 from typer.testing import CliRunner
 
 from baw.cli import app
@@ -22,3 +25,41 @@ def test_config_fails_clearly_when_the_target_has_no_project() -> None:
 
     assert result.exit_code == 1
     assert "GCP_PROJECT_PROD is not set" in result.stderr
+
+
+def test_extract_rejects_an_output_that_is_a_file(tmp_path: Path) -> None:
+    file = tmp_path / "file"
+    file.touch()
+
+    result = runner.invoke(
+        app,
+        ["extract", "--start", "2026-04-01", "--end", "2026-04-01", "--output", str(file)],
+    )
+
+    assert result.exit_code == 2
+    assert "is a file" in result.stderr
+
+
+def test_extract_reports_a_file_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: object, **options: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("baw.extract.extract", fail)
+
+    result = runner.invoke(
+        app,
+        ["extract", "--start", "2026-04-01", "--end", "2026-04-01", "--output", str(tmp_path)],
+    )
+
+    assert result.exit_code == 1
+    assert "Error: disk full" in result.stderr
+
+
+def test_extract_rejects_a_backwards_range(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["extract", "--start", "2026-04-02", "--end", "2026-04-01", "--output", str(tmp_path)],
+    )
+
+    assert result.exit_code == 1
+    assert "start 2026-04-02 is after end 2026-04-01" in result.stderr

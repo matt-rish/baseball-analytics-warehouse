@@ -5,7 +5,15 @@ description = "MLB Statcast analytics warehouse: rebuildable ingestion, dbt star
 readme = "README.md"
 authors = [{ name = "Matthew Rish" }]
 requires-python = ">=3.12,<3.13"
-dependencies = ["typer>=0.29,<0.30"]
+dependencies = [
+    "google-cloud-storage>=3,<4",
+    "pandas>=3,<4",
+    "pyarrow>=27,<28",
+    "pybaseball==2.2.7",
+    "requests>=2.32,<3",
+    "tenacity>=9,<10",
+    "typer>=0.29,<0.30",
+]
 [project.scripts]
 baw = "baw.cli:app"
 [build-system]
@@ -17,8 +25,10 @@ dev = [
     "dbt-core>=1.12,<1.13",
     "dbt-duckdb>=1.12,<1.13",
     "mypy>=2.5,<3",
+    "pandas-stubs>=3,<4",
     "pytest>=9,<10",
     "ruff>=0.17,<0.18",
+    "types-requests>=2,<3",
 ]
 
 [tool.pytest.ini_options]
@@ -33,3 +43,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.mypy]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "pybaseball.*", "google.cloud.*"]
+ignore_missing_imports = true
