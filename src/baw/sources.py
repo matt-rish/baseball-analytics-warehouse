@@ -163,6 +163,24 @@ class MlbStats:
             "venues", "venueIds", venue_ids, {"hydrate": "location,timezone,fieldInfo"}
         )
 
+    def at_bats(self, game_pk: int) -> dict[int, bool]:
+        """Say for each at-bat of a game whether Savant should list it.
+
+        Savant leaves out an at-bat that ended before a pitch, for example because a runner was
+        picked off for the third out. It does list the automatic balls of an intentional walk.
+        """
+        fields = "allPlays,about,atBatIndex,count,balls,strikes,playEvents,type"
+        plays = self._get(f"game/{game_pk}/playByPlay", {"fields": fields}, "allPlays")
+        try:
+            return {
+                play["about"]["atBatIndex"] + 1: not play["playEvents"]
+                or play["count"]["balls"] + play["count"]["strikes"] > 0
+                or any(event["type"] == "pitch" for event in play["playEvents"])
+                for play in plays
+            }
+        except (KeyError, TypeError) as error:
+            raise SourceError(f"MLB sent an unexpected play-by-play for game {game_pk}") from error
+
     def _by_id(
         self, path: str, parameter: str, ids: Iterable[int], params: Mapping[str, Any]
     ) -> list[dict[str, Any]]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 
@@ -46,6 +46,7 @@ def extract(
 
     player_ids = _distinct(batches.values(), PLAYER_COLUMNS)
     references = _reference_tables(games, player_ids, mlb)
+    without_pitches = tuple(_at_bats_without_pitches(batches.values(), games, mlb))
 
     # Every source has answered by now, so a source failure leaves nothing behind.
     objects = [
@@ -64,6 +65,7 @@ def extract(
             *_schema_warnings(batches),
             *_gap_warnings(games, references, player_ids, _distinct(batches.values(), ["game_pk"])),
         ),
+        at_bats_without_pitches=without_pitches,
     )
     # Written last, so a run without a manifest is known to be incomplete.
     store.write(Manifest.path_for(run_id), manifest.to_json().encode())
@@ -102,6 +104,38 @@ def _reference_tables(
         "players": players_table(mlb.people(player_ids)),
         "venues": venues_table(mlb.venues(_ids(games, "venue_id"))),
     }
+
+
+def _at_bats_without_pitches(
+    batches: Iterable[StatcastBatch], games: pa.Table, mlb: MlbStats
+) -> Iterator[tuple[int, int]]:
+    """Find the at-bats that Savant leaves out because they ended before a pitch.
+
+    MLB is asked only about games with a gap in their at-bats, or whose line score goes on after
+    the last one.
+    """
+    columns = ["game_pk", "at_bat_number", "inning", "inning_topbot"]
+    at_bats: dict[int, dict[int, tuple[int, str]]] = {}
+    for batch in batches:
+        for row in batch.table.group_by(columns).aggregate([]).to_pylist():
+            half_inning = (row["inning"], row["inning_topbot"])
+            at_bats.setdefault(row["game_pk"], {})[row["at_bat_number"]] = half_inning
+    ends = {
+        game["game_pk"]: (game["last_inning"], game["last_half"])
+        for game in games.select(["game_pk", "last_inning", "last_half"]).to_pylist()
+    }
+    for game_pk in sorted(at_bats):
+        found = at_bats[game_pk]
+        last = max(found)
+        if len(found) < last or found[last] != ends.get(game_pk):
+            at_bats_at_mlb = mlb.at_bats(game_pk)
+            for at_bat_number, is_listed in sorted(at_bats_at_mlb.items()):
+                if is_listed or at_bat_number in found:
+                    continue
+                # After Savant's last at-bat, only the game's very last one was called off. Any
+                # other is followed by at-bats that are missing.
+                if at_bat_number < last or at_bat_number == max(at_bats_at_mlb):
+                    yield game_pk, at_bat_number
 
 
 def _distinct(batches: Iterable[StatcastBatch], columns: Iterable[str]) -> set[int]:

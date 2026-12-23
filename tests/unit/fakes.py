@@ -17,14 +17,17 @@ GAME_PK = 823078
 """The game in the Savant fixture."""
 
 
-def complete_game_csv(game_pk: int = GAME_PK, day: str = "2026-04-01", **columns: str) -> str:
+def complete_game_csv(
+    game_pk: int = GAME_PK, day: str = "2026-04-01", skipped: int = 0, **columns: str
+) -> str:
     """The Savant fixture, renumbered as a whole game with two batters and a 1-1 score.
 
-    `columns` replaces values in every row.
+    `skipped` leaves out that many at-bats between the two. `columns` replaces values in every row.
     """
     rows = list(csv.DictReader(io.StringIO(SAVANT_CSV)))
     for row in rows:
-        row["at_bat_number"] = str(int(row["at_bat_number"]) - 80)
+        at_bat = int(row["at_bat_number"]) - 80
+        row["at_bat_number"] = str(at_bat if at_bat == 1 else at_bat + skipped)
         row["game_pk"] = str(game_pk)
         row["game_date"] = day
         row["game_year"] = day[:4]
@@ -131,13 +134,14 @@ def game(
             "away": {"team": {"id": away}, "score": 1},
             "home": {"team": {"id": home}, "score": 1},
         },
-        "linescore": {
-            "currentInning": 11,
-            "isTopInning": False,
-            "teams": {"away": {"hits": 0}, "home": {"hits": 0}},
-        },
+        "linescore": line_score(11, top=False),
         "venue": {"id": 14},
     } | overrides
+
+
+def line_score(inning: int, *, top: bool) -> dict[str, Any]:
+    teams = {"away": {"hits": 0}, "home": {"hits": 0}}
+    return {"currentInning": inning, "isTopInning": top, "teams": teams}
 
 
 def one_game(url: str, params: dict[str, Any]) -> requests.Response:
@@ -153,3 +157,19 @@ def one_game(url: str, params: dict[str, Any]) -> requests.Response:
         ids = params["personIds"].split(",")
         return response({"people": [{"id": int(id_), "fullName": id_} for id_ in ids]})
     return response({"venues": [{"id": 14, "name": "Rogers Centre"}]})
+
+
+def plays(pitches: dict[int, int]) -> requests.Response:
+    """MLB's play-by-play, from the number of pitches in each at-bat. Each also has a pickoff."""
+    return response(
+        {
+            "allPlays": [
+                {
+                    "about": {"atBatIndex": at_bat - 1},
+                    "count": {"balls": 0, "strikes": 0},
+                    "playEvents": [{"type": "pickoff"}, *[{"type": "pitch"}] * count],
+                }
+                for at_bat, count in pitches.items()
+            ]
+        }
+    )

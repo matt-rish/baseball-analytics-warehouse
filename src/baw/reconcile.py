@@ -12,6 +12,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from baw.accepted_gaps import ACCEPTED_GAPS
 from baw.contracts import PITCH_KEY, PLAYER_COLUMNS, schema_fingerprint
 from baw.load import ENTITY_SCHEMAS, StagedRun
 from baw.manifest import Manifest
@@ -63,7 +64,7 @@ def reconcile(staged: StagedRun, store: ObjectStore, warehouse: Warehouse) -> li
         _check_required_values,
         _check_duplicate_keys,
         _check_game_coverage,
-        _check_game_completeness,
+        partial(_check_game_completeness, manifest),
         _check_plate_appearances,
         _check_references,
         _check_game_types,
@@ -169,9 +170,13 @@ def _has_finished_game(warehouse: Warehouse, tables: Mapping[str, str]) -> bool:
     return bool(row["n"])
 
 
-def _check_game_completeness(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
+def _check_game_completeness(
+    manifest: Manifest, warehouse: Warehouse, tables: Mapping[str, str]
+) -> CheckResult:
     """A finished game should have every pitch, and agree with MLB's line score.
 
+    An at-bat that ended before a pitch has a number but no rows, so it is not missing. The same
+    goes for a last half-inning that was called off before a pitch.
     At-bats missing from the end of the last half-inning go unnoticed if they had no hit or run.
     """
     hits = ", ".join(f"'{event}'" for event in HIT_EVENTS)
@@ -217,12 +222,26 @@ def _check_game_completeness(warehouse: Warehouse, tables: Mapping[str, str]) ->
         inner join {tables["games"]} as g on g.game_pk = p.game_pk
         where g.status_code = '{COMPLETED}'
     """)
-    incomplete = [(row, gaps) for row in rows if (gaps := _describe_gaps(row))]
-    blocking = [item for item in incomplete if item[0]["game_type"] not in PRESEASON]
+    without_pitches: dict[int, set[int]] = {}
+    for game_pk, at_bat_number in manifest.at_bats_without_pitches:
+        without_pitches.setdefault(game_pk, set()).add(at_bat_number)
+    accepted, blocking = [], []
+    for row in rows:
+        game_pk = row["game_pk"]
+        gaps = _describe_gaps(row, without_pitches.get(game_pk, set()))
+        if not gaps:
+            continue
+        reviewed = ACCEPTED_GAPS.get(game_pk)
+        if reviewed and reviewed.gaps == gaps:
+            accepted.append(f"game {game_pk} has {gaps} ({reviewed.reason})")
+        elif row["game_type"] in PRESEASON:
+            accepted.append(f"game {game_pk} has {gaps}")
+        else:
+            blocking.append(f"game {game_pk} has {gaps}")
     return _result(
         "game_completeness",
         Status.FAILED if blocking else Status.WARNED,
-        [f"game {row['game_pk']} has {gaps}" for row, gaps in blocking or incomplete],
+        blocking or accepted,
         "incomplete games",
     )
 
@@ -232,14 +251,19 @@ def _half_innings(inning: str, half: str) -> str:
     return f"(2 * {inning} - case {half} when 'Top' then 1 when 'Bot' then 0 end)"
 
 
-def _describe_gaps(row: dict[str, Any]) -> str:
+def _describe_gaps(row: dict[str, Any], without_pitches: set[int]) -> str:
     gaps = []
-    if row["at_bats"] != row["last_at_bat"]:
-        gaps.append(f"{row['at_bats']} of {row['last_at_bat']} at-bats")
+    last = row["last_at_bat"]
+    expected_at_bats = last - sum(at_bat < last for at_bat in without_pitches)
+    if row["at_bats"] != expected_at_bats:
+        gaps.append(f"{row['at_bats']} of {expected_at_bats} at-bats")
     if row["short_at_bats"]:
         gaps.append(f"{row['short_at_bats']} at-bats short of pitches")
-    if row["final_half_innings"] is None or row["half_innings"] != row["final_half_innings"]:
-        gaps.append(f"{row['half_innings']} of {row['final_half_innings']} half-innings")
+    # The line score is one half-inning ahead if the game was called off before its first pitch.
+    called_off = 1 if last + 1 in without_pitches else 0
+    half_innings, final = row["half_innings"], row["final_half_innings"]
+    if final is None or half_innings not in (final, final - called_off):
+        gaps.append(f"{half_innings} of {final} half-innings")
     for what in ("hits", "score"):
         found = (row[f"away_{what}"], row[f"home_{what}"])
         official = (row[f"final_away_{what}"], row[f"final_home_{what}"])

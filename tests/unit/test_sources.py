@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 import requests
-from fakes import SAVANT_CSV, SAVANT_HEADER, FakeWeb, response
+from fakes import SAVANT_CSV, SAVANT_HEADER, FakeWeb, plays, response
 
 from baw import sources
 from baw.sources import MlbStats, Savant, SourceError, TransientSourceError
@@ -153,3 +153,55 @@ def test_unexpected_mlb_reply_is_retried() -> None:
     web = FakeWeb([*unexpected, response({"dates": []})])
 
     assert MlbStats(web.client()).schedule(DAY, DAY) == []
+
+
+def test_at_bats_come_from_the_play_by_play() -> None:
+    web = FakeWeb([plays({1: 4, 2: 0, 3: 1})])
+
+    assert MlbStats(web.client()).at_bats(823079) == {1: True, 2: False, 3: True}
+
+    [(url, _)] = web.requests
+    assert url.endswith("/game/823079/playByPlay")
+
+
+def one_play(balls: int, strikes: int, *events: str) -> dict[str, Any]:
+    return {
+        "about": {"atBatIndex": 0},
+        "count": {"balls": balls, "strikes": strikes},
+        "playEvents": [{"type": event} for event in events],
+    }
+
+
+@pytest.mark.parametrize(
+    ("play", "is_listed"),
+    [
+        pytest.param(one_play(0, 0, "pickoff"), False, id="pickoff before a pitch"),
+        pytest.param(one_play(0, 0, "no_pitch"), False, id="placeholder without a call"),
+        pytest.param(one_play(0, 0, "pickoff", "pitch"), True, id="first pitch hit into play"),
+        pytest.param(one_play(4, 0, *["no_pitch"] * 4), True, id="intentional walk"),
+        pytest.param(one_play(0, 1, "no_pitch", "pickoff"), True, id="automatic strike"),
+        pytest.param(one_play(0, 0), True, id="nothing recorded"),
+    ],
+)
+def test_savant_lists_at_bats_with_a_pitch_or_an_automatic_call(
+    play: dict[str, Any], is_listed: bool
+) -> None:
+    web = FakeWeb([response({"allPlays": [play]})])
+
+    assert MlbStats(web.client()).at_bats(1) == {1: is_listed}
+
+
+@pytest.mark.parametrize("missing", ["about", "count", "playEvents"])
+def test_incomplete_play_by_play_fails(missing: str) -> None:
+    play = one_play(0, 0, "pickoff")
+    del play[missing]
+
+    with pytest.raises(SourceError, match="unexpected play-by-play for game 1"):
+        MlbStats(FakeWeb([response({"allPlays": [play]})]).client()).at_bats(1)
+
+
+def test_play_by_play_without_event_types_fails() -> None:
+    play = one_play(0, 0) | {"playEvents": [{"isPitch": False}]}
+
+    with pytest.raises(SourceError, match="unexpected play-by-play for game 1"):
+        MlbStats(FakeWeb([response({"allPlays": [play]})]).client()).at_bats(1)

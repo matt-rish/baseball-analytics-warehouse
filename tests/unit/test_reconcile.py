@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -14,10 +14,14 @@ from fakes import (
     FakeWeb,
     add_column,
     complete_game_csv,
+    game,
+    line_score,
     one_game,
+    plays,
     response,
 )
 
+from baw.accepted_gaps import ACCEPTED_GAPS, AcceptedGap
 from baw.extract import extract
 from baw.load import ENTITY_SCHEMAS, StagedRun, load_run
 from baw.reconcile import (
@@ -225,6 +229,127 @@ def test_partly_missing_game_blocks_publishing(
     assert problem.status is Status.FAILED
     assert f"game {GAME_PK}" in problem.detail
     assert detail in problem.detail
+
+
+def skipping(at_bats: int, pitches: dict[int, int]) -> Answer:
+    """Savant leaves out at-bats after the first. MLB knows how many pitches each one had."""
+
+    def answers(url: str, params: dict[str, Any]) -> requests.Response:
+        if url == SAVANT_CSV_URL:
+            return response(complete_game_csv(skipped=at_bats))
+        return plays(pitches) if url.endswith("/playByPlay") else one_game(url, params)
+
+    return answers
+
+
+def test_at_bat_that_ended_before_a_pitch_is_not_missing(tmp_path: Path) -> None:
+    assert load(tmp_path, skipping(1, {1: 5, 2: 0, 3: 5})).problems() == {}
+
+
+def test_game_may_also_end_before_a_pitch(tmp_path: Path) -> None:
+    assert load(tmp_path, skipping(1, {1: 5, 2: 0, 3: 5, 4: 0})).problems() == {}
+
+
+def test_missing_pitches_are_not_hidden_by_an_at_bat_without_any(tmp_path: Path) -> None:
+    problem = load(tmp_path, skipping(2, {1: 5, 2: 0, 3: 4, 4: 5})).problems()["game_completeness"]
+
+    assert problem.status is Status.FAILED
+    assert "2 of 3 at-bats" in problem.detail
+
+
+def called_off(inning: int, pitches: dict[int, int], *, top: bool = True) -> Answer:
+    """The line score goes on after the bottom of the 11th, where Savant's two at-bats are."""
+
+    def answers(url: str, params: dict[str, Any]) -> requests.Response:
+        if url.endswith("/schedule"):
+            called = game(GAME_PK, linescore=line_score(inning, top=top))
+            return response({"dates": [{"games": [called]}]})
+        return plays(pitches) if url.endswith("/playByPlay") else one_game(url, params)
+
+    return answers
+
+
+def test_half_inning_called_off_before_a_pitch_is_not_missing(tmp_path: Path) -> None:
+    assert load(tmp_path, called_off(12, {1: 5, 2: 5, 3: 0})).problems() == {}
+
+
+@pytest.mark.parametrize(
+    ("answers", "detail"),
+    [
+        pytest.param(called_off(12, {1: 5, 2: 5, 3: 1}), "22 of 23 half-innings", id="pitches"),
+        pytest.param(called_off(12, {1: 5, 2: 5}), "22 of 23 half-innings", id="no at-bat"),
+        pytest.param(
+            called_off(12, {1: 5, 2: 5, 3: 0, 4: 4, 5: 3, 6: 3}),
+            "22 of 23 half-innings",
+            id="at-bats after a pickoff",
+        ),
+        pytest.param(
+            called_off(12, {1: 5, 2: 5, 3: 2, 4: 0}), "22 of 23 half-innings", id="at-bat between"
+        ),
+        pytest.param(
+            called_off(12, {1: 5, 2: 5, 3: 0}, top=False), "22 of 24 half-innings", id="two halves"
+        ),
+    ],
+)
+def test_missing_half_inning_blocks_publishing(
+    tmp_path: Path, answers: Answer, detail: str
+) -> None:
+    problem = load(tmp_path, answers).problems()["game_completeness"]
+
+    assert problem.status is Status.FAILED
+    assert detail in problem.detail
+
+
+def test_at_bat_without_pitches_counts_for_its_own_game_only(run: Run) -> None:
+    run.change("delete from {table} where at_bat_number = 1")
+    manifest = replace(run.staged.manifest, at_bats_without_pitches=((GAME_PK + 1, 1),))
+    run.staged = replace(run.staged, manifest=manifest)
+
+    assert "1 of 2 at-bats" in run.problems()["game_completeness"].detail
+
+
+def test_reviewed_gap_is_reported_with_its_reason(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reviewed = AcceptedGap("score 1-0 instead of 1-1", "the winning run scored on a balk")
+    monkeypatch.setitem(ACCEPTED_GAPS, GAME_PK, reviewed)
+    run.change("update {table} set post_home_score = 0")
+
+    problem = run.problems()["game_completeness"]
+
+    assert problem.status is Status.WARNED
+    assert f"game {GAME_PK} has score 1-0 instead of 1-1" in problem.detail
+    assert "(the winning run scored on a balk)" in problem.detail
+
+
+def test_any_other_gap_in_a_reviewed_game_still_blocks(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reviewed = AcceptedGap("score 1-0 instead of 1-1", "the winning run scored on a balk")
+    monkeypatch.setitem(ACCEPTED_GAPS, GAME_PK, reviewed)
+    run.change("update {table} set post_home_score = 0")
+    run.change("delete from {table} where at_bat_number = 1")
+
+    problem = run.problems()["game_completeness"]
+
+    assert problem.status is Status.FAILED
+    assert "1 of 2 at-bats, score 1-0 instead of 1-1" in problem.detail
+    assert "balk" not in problem.detail
+
+
+def test_blocking_gap_is_not_hidden_by_a_reviewed_one(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reviewed = AcceptedGap("score 1-0 instead of 1-1", "the winning run scored on a balk")
+    monkeypatch.setitem(ACCEPTED_GAPS, GAME_PK, reviewed)
+    run.change("update {table} set post_home_score = 0")
+    for entity in ("statcast", "games"):
+        run.change("insert into {table} select * replace (7 as game_pk) from {table}", entity)
+
+    problem = run.problems()["game_completeness"]
+
+    assert problem.status is Status.FAILED
+    assert "game 7 has score 1-0 instead of 1-1" in problem.detail
 
 
 def test_scores_missing_on_both_sides_do_not_match(run: Run) -> None:

@@ -27,6 +27,8 @@ class Manifest:
     created_at: datetime
     objects: tuple[ExtractedObject, ...]
     warnings: tuple[str, ...]
+    at_bats_without_pitches: tuple[tuple[int, int], ...] = ()
+    """Game and at-bat numbers that Savant leaves out because they ended before a pitch."""
 
     @staticmethod
     def path_for(run_id: str) -> str:
@@ -50,6 +52,10 @@ class Manifest:
             created_at=datetime.fromisoformat(content["created_at"]),
             objects=tuple(ExtractedObject(**item) for item in content["objects"]),
             warnings=tuple(content["warnings"]),
+            # Runs from before this was recorded do not have it.
+            at_bats_without_pitches=tuple(
+                (game_pk, at_bat) for game_pk, at_bat in content.get("at_bats_without_pitches", ())
+            ),
         )
 
 

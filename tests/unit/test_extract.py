@@ -1,4 +1,5 @@
 import hashlib
+import json
 import threading
 import time
 from datetime import UTC, date, datetime
@@ -8,7 +9,17 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 import requests
-from fakes import GAME_PK, SAVANT_CSV, SAVANT_HEADER, FakeWeb, game, response
+from fakes import (
+    GAME_PK,
+    SAVANT_CSV,
+    SAVANT_HEADER,
+    FakeWeb,
+    complete_game_csv,
+    game,
+    line_score,
+    plays,
+    response,
+)
 from pybaseball.datasources.statcast import get_statcast_data_from_csv
 
 from baw.contracts import STATCAST_SCHEMA, coerce_statcast
@@ -25,7 +36,8 @@ PITCHES = len(SAVANT_CSV.splitlines()) - 1
 def answer(url: str, params: dict[str, Any]) -> requests.Response:
     """One finished game on April 1, one cancelled on April 2, and nothing on April 3."""
     if url == SAVANT_CSV_URL:
-        return response(SAVANT_CSV if params["game_date_gt"] == "2026-04-01" else SAVANT_HEADER)
+        first_day = params["game_date_gt"] == "2026-04-01"
+        return response(complete_game_csv() if first_day else SAVANT_HEADER)
     if url.endswith("/schedule"):
         cancelled = game(2, official_date="2026-04-02", code="C", status="Cancelled")
         return response({"dates": [{"games": [game(GAME_PK)]}, {"games": [cancelled]}]})
@@ -82,6 +94,61 @@ def test_saved_manifest_reads_back_unchanged(tmp_path: Path) -> None:
 
     saved = (tmp_path / Manifest.path_for("run_one")).read_text()
     assert Manifest.from_json(saved) == manifest
+
+
+def with_skipped_at_bats(url: str, params: dict[str, Any]) -> requests.Response:
+    """Savant has only the first and fourth at-bats. MLB has five, and pitches in two."""
+    if url == SAVANT_CSV_URL and params["game_date_gt"] == "2026-04-01":
+        return response(complete_game_csv(skipped=2))
+    if url.endswith(f"/game/{GAME_PK}/playByPlay"):
+        return plays({1: 0, 2: 0, 3: 2, 4: 5, 5: 0})
+    return answer(url, params)
+
+
+def test_missing_at_bats_without_pitches_are_recorded(tmp_path: Path) -> None:
+    manifest = run(FakeWeb(with_skipped_at_bats), tmp_path)
+
+    assert manifest.at_bats_without_pitches == ((GAME_PK, 2), (GAME_PK, 5))
+    saved = (tmp_path / Manifest.path_for("run_one")).read_text()
+    assert Manifest.from_json(saved) == manifest
+
+
+def test_half_inning_called_off_before_a_pitch_is_recorded(tmp_path: Path) -> None:
+    def called_off(url: str, params: dict[str, Any]) -> requests.Response:
+        if url.endswith("/schedule"):
+            called = game(GAME_PK, linescore=line_score(12, top=True))
+            return response({"dates": [{"games": [called]}]})
+        return plays({1: 5, 2: 5, 3: 0}) if "playByPlay" in url else answer(url, params)
+
+    assert run(FakeWeb(called_off), tmp_path).at_bats_without_pitches == ((GAME_PK, 3),)
+
+
+def test_only_the_last_at_bat_of_a_game_can_be_called_off(tmp_path: Path) -> None:
+    """The third ends a half-inning on a pickoff. The next half-inning is missing."""
+
+    def half_inning_missing(url: str, params: dict[str, Any]) -> requests.Response:
+        if url.endswith("/schedule"):
+            longer = game(GAME_PK, linescore=line_score(12, top=True))
+            return response({"dates": [{"games": [longer]}]})
+        return plays({1: 5, 2: 5, 3: 0, 4: 4}) if "playByPlay" in url else answer(url, params)
+
+    assert run(FakeWeb(half_inning_missing), tmp_path).at_bats_without_pitches == ()
+
+
+def test_play_by_play_is_only_asked_for_incomplete_games(tmp_path: Path) -> None:
+    web = FakeWeb(answer)
+
+    assert run(web, tmp_path).at_bats_without_pitches == ()
+
+    assert not [url for url, _ in web.requests if "playByPlay" in url]
+
+
+def test_manifest_from_before_pitchless_at_bats_can_be_read(tmp_path: Path) -> None:
+    manifest = run(FakeWeb(answer), tmp_path)
+    saved = json.loads(manifest.to_json())
+    del saved["at_bats_without_pitches"]
+
+    assert Manifest.from_json(json.dumps(saved)) == manifest
 
 
 def test_unknown_manifest_version_is_rejected() -> None:
