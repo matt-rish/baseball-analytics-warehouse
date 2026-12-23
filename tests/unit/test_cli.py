@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from baw.cli import app
 from baw.config import Target
+from baw.metrics import Comparison
 from baw.ops import Operation, RunRecord, RunStatus
 from baw.reconcile import CheckResult, Status
 from baw.service import Freshness, RunError, Skipped
@@ -254,6 +255,24 @@ def test_freshness_fails_until_the_snapshot_is_complete(
 
     assert result.exit_code == exit_code
     assert f"through date: {through_date}" in result.stdout
+
+
+@pytest.mark.parametrize(("differences", "exit_code"), [((), 0), (("1: 0.5 instead of 0.4",), 1)])
+def test_metrics_fail_when_one_differs(
+    monkeypatch: pytest.MonkeyPatch, differences: tuple[str, ...], exit_code: int
+) -> None:
+    comparisons = [
+        Comparison("whiff_rate", "2026 season, mart", 868, differences),
+        Comparison("ops", "2026 season, mart", 662, ()),
+    ]
+    monkeypatch.setattr("baw.cli._warehouse", lambda target: None)
+    monkeypatch.setattr("baw.metrics.check_metrics", lambda warehouse: comparisons)
+
+    result = runner.invoke(app, ["metrics"])
+
+    assert result.exit_code == exit_code
+    assert "whiff_rate" in result.stdout
+    assert "ops" in result.stdout
 
 
 def test_cloud_commands_need_a_project(monkeypatch: pytest.MonkeyPatch) -> None:

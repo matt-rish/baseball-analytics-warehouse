@@ -60,7 +60,7 @@ def test_every_game_type_reaches_the_fact(query: Query) -> None:
         "where game_pk != 823500 group by 1"
     )
 
-    assert dict(rows) == {"E": 16, "S": 8, "R": 40, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
+    assert dict(rows) == {"E": 16, "S": 8, "R": 44, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
     assert query("select max(game_date)::varchar from baw_analytics.fct_pitches") == [
         ("2026-10-28",)
     ]
@@ -286,7 +286,7 @@ def test_pitch_usage_is_a_share_of_every_pitch(query: Query) -> None:
         "and pitch_type != 'UN' group by 1 order by 1"
     )
 
-    assert rows == [("FF", 40, 43), ("FS", 2, 43), ("SL", 1, 43)]
+    assert rows == [("FF", 43, 46), ("FS", 2, 46), ("SL", 1, 46)]
 
 
 def test_team_game_has_the_official_score(query: Query) -> None:
@@ -296,6 +296,15 @@ def test_team_game_has_the_official_score(query: Query) -> None:
     )
 
     assert rows == [(823077, True, 2, 1, True), (823078, True, 1, 1, False)]
+
+
+def test_official_scoring_rules(query: Query) -> None:
+    rows = query(
+        "select batter_id, event, is_at_bat from baw_analytics.fct_plate_appearances "
+        "where game_pk = 823501 order by at_bat_number"
+    )
+
+    assert rows == [(1004, "strikeout", True), (1006, "field_error", False)]
 
 
 def test_winners_and_unplayed_games(query: Query) -> None:

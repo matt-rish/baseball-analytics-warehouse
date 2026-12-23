@@ -1,0 +1,40 @@
+# The metrics of every game on one date, 2026-04-01, as they must stay. Plate appearances, at-bats, hits, total
+# bases, walks, hit batters, sacrifice flies, pitches and strikes were checked against MLB's box scores, and
+# swings and whiffs against Baseball Savant. All 15 games are in the regular season.
+game_date: 2026-04-01
+
+values:
+  pitch_count:
+    - {game_type: R, value: 4425, sample: 4425}
+  pitch_usage_rate:
+    - {game_type: R, pitch_type: CH, value: 0.120904, sample: 4425}
+    - {game_type: R, pitch_type: CS, value: 0.000452, sample: 4425}
+    - {game_type: R, pitch_type: CU, value: 0.064859, sample: 4425}
+    - {game_type: R, pitch_type: FC, value: 0.070960, sample: 4425}
+    - {game_type: R, pitch_type: FF, value: 0.324972, sample: 4425}
+    - {game_type: R, pitch_type: FS, value: 0.045650, sample: 4425}
+    - {game_type: R, pitch_type: KC, value: 0.025763, sample: 4425}
+    - {game_type: R, pitch_type: SI, value: 0.151186, sample: 4425}
+    - {game_type: R, pitch_type: SL, value: 0.117514, sample: 4425}
+    - {game_type: R, pitch_type: ST, value: 0.075932, sample: 4425}
+    - {game_type: R, pitch_type: SV, value: 0.001808, sample: 4425}
+  average_release_velocity:
+    - {game_type: R, value: 89.913017, sample: 4425}
+  strike_rate:
+    - {game_type: R, value: 0.646554, sample: 4425}
+  whiff_rate:
+    - {game_type: R, value: 0.259633, sample: 2180}
+  chase_rate:
+    - {game_type: R, value: 0.309816, sample: 2282}
+  plate_appearances:
+    - {game_type: R, value: 1121, sample: 1121}
+  batting_average:
+    - {game_type: R, value: 0.223223, sample: 999}
+  on_base_percentage:
+    - {game_type: R, value: 0.300806, sample: 1117}
+  slugging_percentage:
+    - {game_type: R, value: 0.359359, sample: 999}
+  ops:
+    - {game_type: R, value: 0.660165, sample: 999}
+  hard_hit_rate:
+    - {game_type: R, value: 0.409277, sample: 733}

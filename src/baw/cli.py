@@ -24,6 +24,7 @@ from baw.config import (
 if TYPE_CHECKING:
     from baw.ops import RunRecord
     from baw.service import Pipeline, Skipped
+    from baw.warehouse import BigQueryWarehouse
 
 # Plain error messages, so long paths are not broken across the lines of a box.
 app = typer.Typer(no_args_is_help=True, add_completion=False, rich_markup_mode=None)
@@ -130,6 +131,19 @@ def freshness(target: TargetOption = Target.DEV) -> None:
         raise typer.Exit(code=1)
 
 
+@app.command()
+def metrics(target: TargetOption = Target.DEV) -> None:
+    """Compare every metric of the catalog with independent queries on the raw data."""
+    from baw.metrics import check_metrics, describe
+
+    with _plain_errors():
+        comparisons = check_metrics(_warehouse(target))
+    for comparison in comparisons:
+        typer.echo(describe(comparison))
+    if not all(comparison.passed for comparison in comparisons):
+        raise typer.Exit(code=1)
+
+
 @contextmanager
 def _plain_errors() -> Iterator[None]:
     """Turn a failure that is not a bug into one line and exit code 1."""
@@ -163,6 +177,14 @@ def _settings(target: Target) -> Settings:
         _fail(str(error))
 
 
+def _warehouse(target: Target) -> BigQueryWarehouse:
+    settings = _settings(target)
+
+    from baw.warehouse import BigQueryWarehouse
+
+    return BigQueryWarehouse.for_project(settings.gcp_project)
+
+
 def _pipeline(target: Target) -> Pipeline:
     settings = _settings(target)
 
@@ -171,13 +193,12 @@ def _pipeline(target: Target) -> Pipeline:
     from baw.service import Pipeline
     from baw.sources import HttpClient, MlbStats, Savant
     from baw.store import GcsStore
-    from baw.warehouse import BigQueryWarehouse
 
     http = HttpClient()
     bucket = storage.Client(project=settings.gcp_project).bucket(settings.gcs_bucket)
     return Pipeline(
         store=GcsStore(bucket),
-        warehouse=BigQueryWarehouse.for_project(settings.gcp_project),
+        warehouse=_warehouse(target),
         savant=Savant(http),
         mlb=MlbStats(http),
     )

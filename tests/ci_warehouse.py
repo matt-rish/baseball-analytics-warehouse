@@ -112,7 +112,8 @@ EVERY_PLAY = [
         strikes="0",
     ),
     ends("home_run", "ball", launch_speed="108.0", bb_type="fly_ball"),
-    ends("field_out", launch_speed="70.0", bb_type="popup"),
+    # A pitch whose type Savant does not know.
+    ends("field_out", launch_speed="70.0", bb_type="popup", pitch_type="", pitch_name=""),
     ends("field_error", bb_type="ground_ball"),
     ends("force_out", bb_type="ground_ball"),
     ends("fielders_choice", bb_type="ground_ball"),
@@ -135,6 +136,29 @@ EVERY_PLAY = [
     [{"description": "ball"}],
 ]
 
+# A pinch hitter strikes out after the first batter left with two strikes, and an illegal shift.
+SCORING_RULES = [
+    [
+        {"description": "called_strike", "strikes": "0", "batter": "1004"},
+        {"description": "foul", "strikes": "1", "batter": "1004"},
+        {
+            "description": "swinging_strike",
+            "strikes": "2",
+            "batter": "1005",
+            "events": "strikeout",
+            "des": "Player 1005 strikes out swinging.",
+        },
+    ],
+    [
+        {
+            "description": "hit_into_play",
+            "batter": "1006",
+            "events": "field_error",
+            "des": "Player 1006 reaches on a defensive shift violation error by the shortstop.",
+        }
+    ],
+]
+
 GAMES = [
     # Suspended, and finished months later.
     FakeGame(632192, "2021-04-11", "R", away=121, home=146, resumed_on="2021-08-31"),
@@ -153,6 +177,7 @@ GAMES = [
     FakeGame(823078, "2026-04-01", "R", away=121, home=138),
     FakeGame(823079, "2026-04-02", "R", away=121, home=115, pitches={"home_team": "COL"}),
     FakeGame(823500, "2026-06-01", "R", 121, 138, home_hits=4, plate_appearances=EVERY_PLAY),
+    FakeGame(823501, "2026-06-02", "R", 121, 138, plate_appearances=SCORING_RULES),
     FakeGame(840001, "2026-09-29", "F", away=121, home=138),
     FakeGame(840002, "2026-10-03", "D", away=121, home=138),
     FakeGame(840003, "2026-10-11", "L", away=121, home=138),

@@ -97,10 +97,25 @@ That builds every date. Until the data reaches 2026-10-28, the build ends with o
 `assert_snapshot_reaches_its_last_date`, but still publishes everything.
 
 After loading or replaying more dates, give the range that changed. The two facts then replace only
-those dates. A check of their main columns fails the build if another date has changed as well. After
-a change to a model or a seed, use `--full-refresh`.
+those dates. A check of their main columns fails the build if another date has changed as well.
+After a change to a model or a seed, use `--full-refresh`.
 
 ```bash
 uv run --env-file .env dbt build --profiles-dir profiles --target dev \
   --vars '{start_date: 2026-04-01, end_date: 2026-04-30}'
 ```
+
+## Check the metrics
+
+`metrics/catalog.yml` defines the 12 metrics: what each one means, how it is calculated, what it can
+be grouped by, and the smallest sample worth showing. This command calculates every one of them for
+each player of the 2026 season, and for all games of 2026-04-01:
+
+```bash
+uv run --env-file .env baw metrics --target dev
+```
+
+It compares `tbl_player_season`, `tbl_pitch_type_count` and the two facts with the queries in
+`metrics/reference/`. Those read only the raw data and share no code or word list with the models,
+so a mistake in how a metric is calculated shows up as a difference. The numbers of 2026-04-01 are
+also compared with the ones frozen in `metrics/frozen_sample.yml`.
