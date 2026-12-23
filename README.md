@@ -54,3 +54,31 @@ small files and temporary tables, then removes them:
 ```bash
 uv run --env-file .env pytest tests/cloud
 ```
+
+## Load the warehouse
+
+After the cloud setup, `backfill` extracts a date range one month at a time, checks it, and
+publishes it to `baw_raw`. Months that were already accepted are skipped, so it can be stopped and
+started again. Commands use the dev project unless told otherwise with `--target prod`:
+
+```bash
+uv run --env-file .env baw backfill --start 2026-04-01 --end 2026-04-01
+```
+
+Run one command at a time. `backfill` prints a run ID, which the next two commands take. `replay`
+publishes a stored run again without asking the sources for anything, and changes nothing if the
+data already matches. `reconcile` only runs the checks:
+
+```bash
+uv run --env-file .env baw replay --run-id "$RUN_ID"
+uv run --env-file .env baw reconcile --run-id "$RUN_ID"
+```
+
+`freshness` shows the last published date, and fails until the data reaches 2026-10-28:
+
+```bash
+uv run --env-file .env baw freshness
+```
+
+The outcome of every backfill and replay that finishes is kept in `baw_ops.ingestion_runs`, and
+every check result in `baw_ops.ingestion_reconciliation`.

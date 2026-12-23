@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
 import pyarrow as pa
@@ -14,13 +15,20 @@ from google.cloud import bigquery
 from baw.config import LOCATION
 
 MAXIMUM_BYTES_BILLED = 100 * 1024**3
+CONCURRENT_CALLS = 8
 
 
 class Warehouse(Protocol):
     """Tables are named `dataset.table`."""
 
     def create_table(
-        self, table: str, schema: pa.Schema, *, lifetime: timedelta | None = None
+        self,
+        table: str,
+        schema: pa.Schema,
+        *,
+        lifetime: timedelta | None = None,
+        partition_by: str | None = None,
+        cluster_by: Sequence[str] = (),
     ) -> None:
         """Create a table unless it exists."""
 
@@ -34,6 +42,9 @@ class Warehouse(Protocol):
 
     def query(self, sql: str) -> list[dict[str, Any]]: ...
 
+    def run_in_transaction(self, statements: Sequence[str]) -> None:
+        """Apply every statement, or none of them if one fails."""
+
 
 class BigQueryWarehouse:
     def __init__(self, client: bigquery.Client) -> None:
@@ -44,11 +55,21 @@ class BigQueryWarehouse:
         return cls(bigquery.Client(project=project, location=LOCATION))
 
     def create_table(
-        self, table: str, schema: pa.Schema, *, lifetime: timedelta | None = None
+        self,
+        table: str,
+        schema: pa.Schema,
+        *,
+        lifetime: timedelta | None = None,
+        partition_by: str | None = None,
+        cluster_by: Sequence[str] = (),
     ) -> None:
         definition = bigquery.Table(self._id(table), schema=bigquery_schema(schema))
         if lifetime:
             definition.expires = datetime.now(UTC) + lifetime
+        if partition_by:
+            definition.time_partitioning = bigquery.TimePartitioning(field=partition_by)
+        if cluster_by:
+            definition.clustering_fields = list(cluster_by)
         self._client.create_table(definition, exists_ok=True)
 
     def drop_table(self, table: str) -> None:
@@ -77,8 +98,39 @@ class BigQueryWarehouse:
         config = bigquery.QueryJobConfig(maximum_bytes_billed=MAXIMUM_BYTES_BILLED)
         return [dict(row) for row in self._client.query_and_wait(sql, job_config=config)]
 
+    def run_in_transaction(self, statements: Sequence[str]) -> None:
+        # BigQuery undoes an open transaction when a script fails.
+        script = ";\n".join(["begin transaction", *statements, "commit transaction"])
+        config = bigquery.QueryJobConfig(maximum_bytes_billed=MAXIMUM_BYTES_BILLED)
+        self._client.query_and_wait(script, job_config=config)
+
     def _id(self, table: str) -> str:
         return f"{self._client.project}.{table}"
+
+
+def run_together[T](calls: Sequence[Callable[[], T]]) -> list[T]:
+    """Make independent warehouse calls at the same time, and return their results in order.
+
+    Every call finishes, even if another one fails.
+    """
+    with ThreadPoolExecutor(CONCURRENT_CALLS) as pool:
+        running = [pool.submit(call) for call in calls]
+    return [call.result() for call in running]
+
+
+def literal(value: str | int | date | datetime | None) -> str:
+    """Write a value as SQL that BigQuery and DuckDB both read the same way."""
+    if value is None:
+        return "null"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, datetime):
+        return f"timestamp '{value.astimezone(UTC):%Y-%m-%d %H:%M:%S.%f}+00'"
+    if isinstance(value, date):
+        return f"date '{value}'"
+    if "'" in value or "\\" in value or "\n" in value:
+        raise ValueError(f"cannot quote {value!r}")
+    return f"'{value}'"
 
 
 def bigquery_schema(schema: pa.Schema) -> list[bigquery.SchemaField]:

@@ -11,7 +11,7 @@ import pyarrow as pa
 
 from baw.config import Dataset
 from baw.reconcile import CheckResult
-from baw.warehouse import Warehouse
+from baw.warehouse import Warehouse, literal
 
 RUNS_TABLE = f"{Dataset.OPS}.ingestion_runs"
 RECONCILIATION_TABLE = f"{Dataset.OPS}.ingestion_reconciliation"
@@ -82,6 +82,13 @@ def create_ops_tables(warehouse: Warehouse) -> None:
 
 def record_run(warehouse: Warehouse, record: RunRecord) -> None:
     warehouse.append(RUNS_TABLE, pa.Table.from_pylist([asdict(record)], schema=RUNS_SCHEMA))
+
+
+def insert_run(record: RunRecord) -> str:
+    """The same row as `record_run`, as a statement that can join a transaction."""
+    row = asdict(record)
+    values = ", ".join(literal(row[column]) for column in RUNS_SCHEMA.names)
+    return f"insert into {RUNS_TABLE} ({', '.join(RUNS_SCHEMA.names)}) values ({values})"
 
 
 def record_checks(

@@ -19,7 +19,7 @@ from google.cloud import bigquery, storage
 
 from baw.config import LOCATION, Dataset, Settings, Target
 from baw.extract import extract
-from baw.load import ENTITY_SCHEMAS, load_run, load_table
+from baw.load import ENTITY_SCHEMAS, StagedRun, drop_load_tables, load_run
 from baw.manifest import Manifest
 from baw.ops import RUNS_SCHEMA
 from baw.reconcile import Status, reconcile
@@ -55,7 +55,7 @@ def store() -> GcsStore:
 
 
 @pytest.fixture(scope="module")
-def manifest(client: bigquery.Client, store: GcsStore) -> Iterator[Manifest]:
+def manifest(store: GcsStore) -> Iterator[Manifest]:
     """A small run under its own test name, removed afterwards."""
     now = datetime.now(UTC)
     run_id = f"test_{now:%Y%m%dt%H%M%S%f}"
@@ -71,9 +71,6 @@ def manifest(client: bigquery.Client, store: GcsStore) -> Iterator[Manifest]:
             store=store,
         )
     finally:
-        for entity in ENTITY_SCHEMAS:
-            table = f"{SETTINGS.gcp_project}.{load_table(run_id, entity)}"
-            client.delete_table(table, not_found_ok=True)
         bucket = storage.Client(project=SETTINGS.gcp_project).bucket(SETTINGS.gcs_bucket)
         for blob in bucket.list_blobs(prefix=f"runs/{run_id}/"):
             blob.delete()
@@ -84,14 +81,16 @@ def test_run_loads_and_reconciles(
 ) -> None:
     warehouse = BigQueryWarehouse(client)
 
-    # The second load replaces the first, as a replay does.
-    load_run(manifest, store, warehouse)
-    load_run(manifest, store, warehouse)
-    results = reconcile(manifest, store, warehouse)
+    staged = StagedRun.of(manifest)
+    try:
+        load_run(staged, store, warehouse)
+        results = reconcile(staged, store, warehouse)
+        table = client.get_table(f"{SETTINGS.gcp_project}.{staged.tables['statcast']}")
+    finally:
+        drop_load_tables(staged, warehouse)
 
     problems = {result.name: result for result in results if result.status is not Status.PASSED}
     assert set(problems) == {"source_schema"}, problems
-    table = client.get_table(f"{SETTINGS.gcp_project}.{load_table(manifest.run_id, 'statcast')}")
     assert [field.name for field in table.schema] == ENTITY_SCHEMAS["statcast"].names
     assert table.expires is not None
 

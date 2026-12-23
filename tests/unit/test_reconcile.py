@@ -19,8 +19,7 @@ from fakes import (
 )
 
 from baw.extract import extract
-from baw.load import ENTITY_SCHEMAS, load_run, load_table
-from baw.manifest import Manifest
+from baw.load import ENTITY_SCHEMAS, StagedRun, load_run
 from baw.reconcile import (
     CheckResult,
     ReconciliationError,
@@ -38,18 +37,18 @@ Answer = Callable[[str, dict[str, Any]], requests.Response]
 
 @dataclass
 class Run:
-    manifest: Manifest
+    staged: StagedRun
     store: LocalStore
     warehouse: DuckDBWarehouse
 
     def table(self, entity: str) -> str:
-        return load_table(self.manifest.run_id, entity)
+        return self.staged.tables[entity]
 
     def change(self, sql: str, entity: str = "statcast") -> None:
         self.warehouse.connection.execute(sql.format(table=self.table(entity)))
 
     def problems(self) -> dict[str, CheckResult]:
-        results = reconcile(self.manifest, self.store, self.warehouse)
+        results = reconcile(self.staged, self.store, self.warehouse)
         return {result.name: result for result in results if result.status is not Status.PASSED}
 
 
@@ -66,8 +65,9 @@ def load(root: Path, answers: Answer = one_game) -> Run:
         store=store,
     )
     warehouse = DuckDBWarehouse()
-    load_run(manifest, store, warehouse)
-    return Run(manifest, store, warehouse)
+    staged = StagedRun.of(manifest)
+    load_run(staged, store, warehouse)
+    return Run(staged, store, warehouse)
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def run(tmp_path: Path) -> Run:
 
 
 def test_complete_run_passes_every_check(run: Run) -> None:
-    results = reconcile(run.manifest, run.store, run.warehouse)
+    results = reconcile(run.staged, run.store, run.warehouse)
 
     assert [result.name for result in results if result.status is not Status.PASSED] == []
     assert len(results) == 12
@@ -115,10 +115,15 @@ def test_missing_object_does_not_stop_the_other_checks(run: Run) -> None:
     assert {"row_count", "reference_coverage"} <= set(problems)
 
 
-def test_same_run_can_be_loaded_again(run: Run) -> None:
-    load_run(run.manifest, run.store, run.warehouse)
+def test_two_commands_never_share_load_tables(run: Run) -> None:
+    other = StagedRun.of(run.staged.manifest)
+    load_run(other, run.store, run.warehouse)
+    run.change("delete from {table}")
 
-    assert run.problems() == {}
+    assert set(other.tables.values()).isdisjoint(run.staged.tables.values())
+    assert all(
+        result.status is Status.PASSED for result in reconcile(other, run.store, run.warehouse)
+    )
 
 
 @pytest.mark.parametrize(

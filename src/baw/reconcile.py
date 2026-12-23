@@ -4,19 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from typing import Any
 
 import pyarrow.parquet as pq
 
 from baw.contracts import PITCH_KEY, PLAYER_COLUMNS, schema_fingerprint
-from baw.load import ENTITY_SCHEMAS, load_table
+from baw.load import ENTITY_SCHEMAS, StagedRun
 from baw.manifest import Manifest
 from baw.references import COMPLETED
 from baw.store import ObjectMissingError, ObjectStore
-from baw.warehouse import Warehouse
+from baw.warehouse import Warehouse, run_together
 
 GAME_TYPES = ("E", "S", "R", "A", "F", "D", "L", "W")
 """Game types seen so far. A new one is kept and reported, then added here."""
@@ -54,20 +55,23 @@ class ReconciliationError(RuntimeError):
     """Raised when a run must not be published."""
 
 
-def reconcile(manifest: Manifest, store: ObjectStore, warehouse: Warehouse) -> list[CheckResult]:
+def reconcile(staged: StagedRun, store: ObjectStore, warehouse: Warehouse) -> list[CheckResult]:
     """Run every check, even after one fails. Only SELECT statements are sent."""
-    tables = {entity: load_table(manifest.run_id, entity) for entity in ENTITY_SCHEMAS}
+    manifest, tables = staged.manifest, staged.tables
+    in_warehouse = (
+        partial(_check_row_counts, manifest),
+        _check_required_values,
+        _check_duplicate_keys,
+        _check_game_coverage,
+        _check_game_completeness,
+        _check_plate_appearances,
+        _check_references,
+        _check_game_types,
+    )
     return [
         *_check_objects(manifest, store),
         _check_source_schema(manifest),
-        _check_row_counts(manifest, warehouse, tables),
-        _check_required_values(warehouse, tables),
-        _check_duplicate_keys(warehouse, tables),
-        _check_game_coverage(warehouse, tables),
-        _check_game_completeness(warehouse, tables),
-        _check_plate_appearances(warehouse, tables),
-        _check_references(warehouse, tables),
-        _check_game_types(warehouse, tables),
+        *run_together([partial(check, warehouse, tables) for check in in_warehouse]),
     ]
 
 
@@ -104,7 +108,7 @@ def _check_source_schema(manifest: Manifest) -> CheckResult:
 
 
 def _check_row_counts(
-    manifest: Manifest, warehouse: Warehouse, tables: dict[str, str]
+    manifest: Manifest, warehouse: Warehouse, tables: Mapping[str, str]
 ) -> CheckResult:
     differences = []
     for entity, table in tables.items():
@@ -114,7 +118,7 @@ def _check_row_counts(
     return _failed_if("row_count", differences, "tables with missing or extra rows")
 
 
-def _check_required_values(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_required_values(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     problems = []
     for entity, schema in ENTITY_SCHEMAS.items():
         counts = ", ".join(
@@ -127,7 +131,7 @@ def _check_required_values(warehouse: Warehouse, tables: dict[str, str]) -> Chec
     return _failed_if("required_values", problems, "columns with missing values")
 
 
-def _check_duplicate_keys(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_duplicate_keys(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     problems = []
     for entity, key in KEYS.items():
         columns = ", ".join(key)
@@ -138,7 +142,7 @@ def _check_duplicate_keys(warehouse: Warehouse, tables: dict[str, str]) -> Check
     return _failed_if("duplicate_keys", problems, "repeated keys")
 
 
-def _check_game_coverage(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_game_coverage(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     without_pitches = warehouse.query(f"""
         select g.game_pk
         from {tables["games"]} as g
@@ -158,14 +162,14 @@ def _check_game_coverage(warehouse: Warehouse, tables: dict[str, str]) -> CheckR
     return _failed_if("game_coverage", problems, "games missing on one side")
 
 
-def _has_finished_game(warehouse: Warehouse, tables: dict[str, str]) -> bool:
+def _has_finished_game(warehouse: Warehouse, tables: Mapping[str, str]) -> bool:
     [row] = warehouse.query(
         f"select count(*) as n from {tables['games']} where status_code = '{COMPLETED}'"
     )
     return bool(row["n"])
 
 
-def _check_game_completeness(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_game_completeness(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     """A finished game should have every pitch, and agree with MLB's line score.
 
     At-bats missing from the end of the last half-inning go unnoticed if they had no hit or run.
@@ -244,7 +248,7 @@ def _describe_gaps(row: dict[str, Any]) -> str:
     return ", ".join(gaps)
 
 
-def _check_plate_appearances(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_plate_appearances(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     """An at-bat should have one result, on its last pitch.
 
     The last at-bat of a half-inning may have none, because a runner put out on the bases can end
@@ -287,7 +291,7 @@ def _check_plate_appearances(warehouse: Warehouse, tables: dict[str, str]) -> Ch
     )
 
 
-def _check_references(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_references(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     players = " union all ".join(
         f"select {column} as id from {tables['statcast']}" for column in PLAYER_COLUMNS
     )
@@ -321,7 +325,7 @@ def _check_references(warehouse: Warehouse, tables: dict[str, str]) -> CheckResu
     return _failed_if("reference_coverage", problems, "references not found")
 
 
-def _check_game_types(warehouse: Warehouse, tables: dict[str, str]) -> CheckResult:
+def _check_game_types(warehouse: Warehouse, tables: Mapping[str, str]) -> CheckResult:
     known = ", ".join(f"'{code}'" for code in GAME_TYPES)
     rows = warehouse.query(
         f"select distinct game_type from {tables['statcast']} where game_type not in ({known})"
