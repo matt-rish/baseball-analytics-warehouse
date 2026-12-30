@@ -232,6 +232,11 @@ def test_every_metric_equals_its_reference(warehouse: Warehouse) -> None:
             id="shift violation",
         ),
         pytest.param(
+            "delete from baw_analytics.fct_plate_appearances where batter_id = 1007",
+            {"plate_appearances", "on_base_percentage"},
+            id="hit batter without a result",
+        ),
+        pytest.param(
             "delete from baw_analytics.tbl_player_season", set(NAMES[6:]), id="empty mart"
         ),
         pytest.param(

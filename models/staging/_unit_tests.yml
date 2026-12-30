@@ -172,6 +172,20 @@ unit_tests:
           outfield_alignment: v79
           times_through_order: 80
 
+  - name: a_hit_batter_without_a_result_was_hit_by_a_pitch
+    model: stg_statcast
+    given:
+      - input: source('baw_raw', 'statcast')
+        rows:
+          - {game_pk: 1, at_bat_number: 1, pitch_number: 1, description: ball, events: null}
+          - {game_pk: 1, at_bat_number: 1, pitch_number: 2, description: hit_by_pitch, events: null}
+          - {game_pk: 1, at_bat_number: 2, pitch_number: 1, description: hit_by_pitch, events: catcher_interf}
+    expect:
+      rows:
+        - {pitch_key: 1-1-1, event: null}
+        - {pitch_key: 1-1-2, event: hit_by_pitch}
+        - {pitch_key: 1-2-1, event: catcher_interf}
+
   - name: every_game_column_keeps_its_meaning
     model: stg_games
     given:

@@ -37,7 +37,8 @@ select
     pitch_name,
     type as result_code,
     description,
-    events as event,
+    -- Savant once left out the result of a batter who was hit by a pitch.
+    coalesce(events, case when description = 'hit_by_pitch' then 'hit_by_pitch' end) as event,
     des as play_description,
     release_speed,
     effective_speed,

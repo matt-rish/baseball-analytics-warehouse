@@ -136,7 +136,8 @@ EVERY_PLAY = [
     [{"description": "ball"}],
 ]
 
-# A pinch hitter strikes out after the first batter left with two strikes, and an illegal shift.
+# A pinch hitter strikes out after the first batter left with two strikes, a hit batter whose result
+# Savant left empty, and an illegal shift.
 SCORING_RULES = [
     [
         {"description": "called_strike", "strikes": "0", "batter": "1004"},
@@ -149,6 +150,7 @@ SCORING_RULES = [
             "des": "Player 1005 strikes out swinging.",
         },
     ],
+    [{"description": "hit_by_pitch", "batter": "1007"}],
     [
         {
             "description": "hit_into_play",

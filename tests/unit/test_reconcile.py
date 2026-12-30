@@ -415,6 +415,27 @@ def test_result_before_the_last_pitch_blocks_publishing(run: Run) -> None:
     assert run.problems()["terminal_plate_appearance"].status is Status.FAILED
 
 
+def test_hit_batter_needs_no_result(run: Run) -> None:
+    """Savant once left the result of a hit batter empty. The pitch says it all."""
+    run.change("update {table} set events = null where at_bat_number = 1")
+    run.change(
+        "update {table} set description = 'hit_by_pitch' where at_bat_number = 1 "
+        "and pitch_number = (select max(pitch_number) from {table} where at_bat_number = 1)"
+    )
+
+    assert run.problems() == {}
+
+
+def test_pitch_after_a_hit_batter_blocks_publishing(run: Run) -> None:
+    run.change("update {table} set events = null where at_bat_number = 1")
+    run.change(
+        "update {table} set description = 'hit_by_pitch' "
+        "where at_bat_number = 1 and pitch_number = 1"
+    )
+
+    assert run.problems()["terminal_plate_appearance"].status is Status.FAILED
+
+
 def test_blocking_plate_appearance_is_not_hidden_by_preseason_ones(run: Run) -> None:
     run.change("update {table} set events = 'walk' where at_bat_number = 2")
     run.change("update {table} set events = null, game_type = 'E' where at_bat_number = 1")

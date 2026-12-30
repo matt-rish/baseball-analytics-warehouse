@@ -276,8 +276,10 @@ def _check_plate_appearances(warehouse: Warehouse, tables: Mapping[str, str]) ->
     """An at-bat should have one result, on its last pitch.
 
     The last at-bat of a half-inning may have none, because a runner put out on the bases can end
-    the inning before the batter finishes.
+    the inning before the batter finishes. A pitch that hits the batter is a result by itself, and
+    Savant has left the result out once.
     """
+    has_result = "events is not null or description = 'hit_by_pitch'"
     rows = warehouse.query(f"""
         with at_bats as (
             select
@@ -286,9 +288,9 @@ def _check_plate_appearances(warehouse: Warehouse, tables: Mapping[str, str]) ->
                 inning,
                 inning_topbot,
                 at_bat_number,
-                count(events) as results,
+                count(case when {has_result} then 1 end) as results,
                 max(pitch_number) as last_pitch,
-                max(case when events is not null then pitch_number end) as result_pitch
+                max(case when {has_result} then pitch_number end) as result_pitch
             from {tables["statcast"]}
             group by game_type, game_pk, inning, inning_topbot, at_bat_number
         ),
