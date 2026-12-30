@@ -1,0 +1,23 @@
+version: 2
+
+analyses:
+  - name: pitch_usage
+    description: >
+      The share of each pitch type per regular season. Uses pitch_usage_rate, for seasons with at least 100
+      pitches of a known type, and lists the types that make up 1% or more.
+  - name: release_velocity
+    description: >
+      The average speed of four-seam fastballs per regular season. Uses average_release_velocity, for
+      pitchers with at least 50 measured four-seam fastballs in the season.
+  - name: whiff_rate
+    description: >
+      The ten highest whiff_rates of the 2026 regular season for one pitch type of one pitcher, with at
+      least 200 swings each.
+  - name: batting_season_line
+    description: >
+      The ten best batting lines of the 2026 regular season by ops, for batters with at least 502 plate
+      appearances, which is what MLB asks of its leaders.
+  - name: year_over_year_ops
+    description: >
+      The five largest gains and the five largest losses in ops from the 2025 to the 2026 regular season,
+      for batters with at least 300 plate appearances in both.
