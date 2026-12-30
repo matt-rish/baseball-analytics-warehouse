@@ -5,7 +5,10 @@ with pitches as (
         case p.inning_half when 'Top' then g.away_team_id when 'Bot' then g.home_team_id end
             as batting_team_id,
         case p.inning_half when 'Top' then g.home_team_id when 'Bot' then g.away_team_id end
-            as fielding_team_id
+            as fielding_team_id,
+        -- Both columns have to say so. Catcher's interference can be described as hit_into_play, and
+        -- the last listed pitch can have an X without being put in play, mostly for batter interference.
+        p.result_code = 'X' and p.description = 'hit_into_play' as is_batted_ball
     from {{ ref('stg_statcast') }} as p
     -- A pitch without its game would have no team, which the contracts of the facts refuse.
     left join {{ ref('stg_games') }} as g on g.game_pk = p.game_pk
@@ -20,8 +23,6 @@ select
     d.is_whiff,
     d.is_strike,
     coalesce(p.zone > 9, false) as is_out_of_zone,
-    -- Catcher's interference can be described as hit_into_play, but Savant does not count it so.
-    p.result_code = 'X' as is_batted_ball,
-    p.result_code = 'X' and coalesce(p.launch_speed >= 95, false) as is_hard_hit
+    p.is_batted_ball and coalesce(p.launch_speed >= 95, false) as is_hard_hit
 from pitches as p
 left join {{ ref('pitch_descriptions') }} as d on d.description = p.description

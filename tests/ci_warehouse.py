@@ -137,7 +137,8 @@ EVERY_PLAY = [
 ]
 
 # A pinch hitter strikes out after the first batter left with two strikes, a hit batter whose result
-# Savant left empty, and an illegal shift.
+# Savant left empty, an illegal shift, and a batter who is out for getting in the catcher's way on a
+# ball in the dirt, which Savant marks as in play.
 SCORING_RULES = [
     [
         {"description": "called_strike", "strikes": "0", "batter": "1004"},
@@ -157,6 +158,15 @@ SCORING_RULES = [
             "batter": "1006",
             "events": "field_error",
             "des": "Player 1006 reaches on a defensive shift violation error by the shortstop.",
+        }
+    ],
+    [
+        {
+            "description": "blocked_ball",
+            "type": "X",
+            "batter": "1008",
+            "events": "field_out",
+            "des": "Player 1008 out on batter interference.",
         }
     ],
 ]

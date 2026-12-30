@@ -1,6 +1,7 @@
 """Builds the whole dbt project on the CI warehouse, and checks what it publishes."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -60,7 +61,7 @@ def test_every_game_type_reaches_the_fact(query: Query) -> None:
         "where game_pk != 823500 group by 1"
     )
 
-    assert dict(rows) == {"E": 16, "S": 8, "R": 45, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
+    assert dict(rows) == {"E": 16, "S": 8, "R": 46, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
     assert query("select max(game_date)::varchar from baw_analytics.fct_pitches") == [
         ("2026-10-28",)
     ]
@@ -286,7 +287,7 @@ def test_pitch_usage_is_a_share_of_every_pitch(query: Query) -> None:
         "and pitch_type != 'UN' group by 1 order by 1"
     )
 
-    assert rows == [("FF", 44, 47), ("FS", 2, 47), ("SL", 1, 47)]
+    assert rows == [("FF", 45, 48), ("FS", 2, 48), ("SL", 1, 48)]
 
 
 def test_team_game_has_the_official_score(query: Query) -> None:
@@ -308,7 +309,18 @@ def test_official_scoring_rules(query: Query) -> None:
         (1004, "strikeout", True),
         (1007, "hit_by_pitch", False),
         (1006, "field_error", False),
+        (1008, "field_out", True),
     ]
+
+
+def test_out_by_interference_is_not_a_batted_ball(query: Query) -> None:
+    """Savant marks the pitch as in play, but the batter interfered with the catcher."""
+    rows = query(
+        "select description, result_code, is_strike, is_batted_ball, is_hard_hit "
+        "from baw_analytics.fct_pitches where game_pk = 823501 and batter_id = 1008"
+    )
+
+    assert rows == [("blocked_ball", "X", False, False, False)]
 
 
 def test_winners_and_unplayed_games(query: Query) -> None:
@@ -438,6 +450,35 @@ def test_empty_mart_is_noticed(built: Built, tmp_path: Path, mart: str) -> None:
     )
 
     assert "FAIL 1 assert_marts_add_up_to_the_facts" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(
+            "update baw_raw.statcast set type = 'X' "
+            "where game_pk = 823500 and at_bat_number = 4 and pitch_number = 1",
+            id="in play before the last pitch",
+        ),
+        pytest.param(
+            "update baw_intermediate.pitch_descriptions set is_strike = false "
+            "where description = 'hit_into_play'",
+            id="wrong seed",
+        ),
+    ],
+)
+def test_strikes_that_differ_from_savant_are_noticed(
+    built: Built, tmp_path: Path, change: str
+) -> None:
+    shutil.copy(built[0] / "ci.duckdb", tmp_path / "ci.duckdb")
+    with duckdb.connect(str(tmp_path / "ci.duckdb")) as connection:
+        connection.execute(change)
+
+    result = run_dbt(
+        tmp_path, "test", "--target", "ci", "--select", "assert_strikes_agree_with_savant"
+    )
+
+    assert re.search(r"FAIL [1-9]\d* assert_strikes_agree_with_savant", result.stdout)
 
 
 def test_snapshot_that_ends_too_early_fails(raw_tables: Path, tmp_path: Path) -> None:

@@ -171,7 +171,10 @@ models:
         description: 'Name of the pitch type.'
       - name: result_code
         data_type: string
-        description: 'B for a ball, S for a strike, X for a ball in play.'
+        description: >-
+          B for a ball, S for a strike, X for a ball in play. Savant also gives X to the last listed
+          pitch of a few plate appearances although it was not put in play, mostly for batter
+          interference. Use is_batted_ball instead.
         constraints: [{type: not_null}]
       - name: description
         data_type: string

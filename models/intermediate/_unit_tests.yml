@@ -79,14 +79,16 @@ unit_tests:
       - input: ref('stg_statcast')
         format: csv
         rows: |
-          pitch_key,zone,result_code,launch_speed
-          inside,9,B,
-          outside,11,B,
-          untracked,,B,
-          soft,5,X,94.9
-          hard,5,X,95
-          unmeasured,5,X,
-          hard foul,5,S,101
+          pitch_key,zone,description,result_code,launch_speed
+          inside,9,ball,B,
+          outside,11,ball,B,
+          untracked,,ball,B,
+          soft,5,hit_into_play,X,94.9
+          hard,5,hit_into_play,X,95
+          unmeasured,5,hit_into_play,X,
+          hard foul,5,foul,S,101
+          catcher interferes,5,hit_into_play,S,101
+          batter interferes,5,swinging_strike,X,101
       - input: ref('stg_games')
         rows: []
       - input: ref('pitch_descriptions')
@@ -102,6 +104,8 @@ unit_tests:
         hard,false,true,true
         unmeasured,false,true,false
         hard foul,false,false,false
+        catcher interferes,false,false,false
+        batter interferes,false,false,false
 
   - name: every_event_counts_as_it_should
     model: int_plate_appearances
