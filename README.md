@@ -1,7 +1,20 @@
 # baseball-analytics-warehouse
 
 A rebuildable MLB Statcast warehouse for the 2021–2026 seasons: Python ingestion, a dbt star
-schema in BigQuery, and a governed metric catalog. Work in progress.
+schema in BigQuery, a governed metric catalog, and example analyses. Work in progress.
+
+```
+Baseball Savant + MLB Stats API
+        │
+        ▼
+ extract to Parquet  →  reconcile  →  baw_raw
+                                      │
+                                      ▼
+                     dbt staging → facts and dimensions → metric marts
+                                      │
+                                      ▼
+                     catalog checks and analyses
+```
 
 ## Develop
 
@@ -119,3 +132,17 @@ It compares `tbl_player_season`, `tbl_pitch_type_count` and the two facts with t
 `metrics/reference/`. Those read only the raw data and share no code or word list with the models,
 so a mistake in how a metric is calculated shows up as a difference. The numbers of 2026-04-01 are
 also compared with the ones frozen in `metrics/frozen_sample.yml`.
+
+## Analyse the warehouse
+
+`analyses/` holds five queries: times through the order, platoon splits, count leverage, home
+field, and hard-hit rate against results. `analyses/findings.md` records what they returned for
+the 2026 regular season. The same models can be built in DuckDB, with no cloud credentials:
+
+```bash
+uv run python scripts/local_warehouse.py --start 2026-04-01 --end 2026-04-30
+BAW_DUCKDB_PATH=.cache/local.duckdb uv run dbt build --profiles-dir profiles --target ci
+```
+
+Until the data reaches 2026-10-28, that build ends with one failure,
+`assert_snapshot_reaches_its_last_date`, and still publishes the models.
