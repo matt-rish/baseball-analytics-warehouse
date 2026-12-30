@@ -1,0 +1,71 @@
+version: 2
+
+models:
+  - name: data_freshness
+    description: >
+      How far the published data reaches. One row. The snapshot ends on a fixed date, so its age does
+      not matter. Only the last date is compared: look at first_date and seasons to see whether the
+      earlier seasons are loaded as well.
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: first_date
+        data_type: date
+        description: 'First game date in the data.'
+        constraints: [{type: not_null}]
+      - name: through_date
+        data_type: date
+        description: 'Last game date in the data.'
+        constraints: [{type: not_null}]
+      - name: expected_through_date
+        data_type: date
+        description: 'Last game date of the full snapshot.'
+        constraints: [{type: not_null}]
+      - name: reaches_last_date
+        data_type: boolean
+        description: 'The data reaches the last date of the snapshot. Earlier dates may still be missing.'
+        constraints: [{type: not_null}]
+      - name: seasons
+        data_type: int64
+        description: 'Seasons in the data.'
+        constraints: [{type: not_null}]
+      - name: games
+        data_type: int64
+        description: 'Games in the data.'
+        constraints: [{type: not_null}]
+      - name: pitch_rows
+        data_type: int64
+        description: 'Rows of fct_pitches, including automatic balls and strikes.'
+        constraints: [{type: not_null}]
+
+unit_tests:
+  - name: the_snapshot_reaches_its_last_date
+    model: data_freshness
+    given:
+      - input: ref('fct_pitches')
+        format: csv
+        rows: |
+          game_pk,game_date,season
+          1,2025-04-01,2025
+          1,2025-04-01,2025
+          2,2026-10-28,2026
+          3,2026-10-28,2026
+    expect:
+      format: csv
+      rows: |
+        first_date,through_date,expected_through_date,reaches_last_date,seasons,games,pitch_rows
+        2025-04-01,2026-10-28,2026-10-28,true,2,3,4
+
+  - name: one_day_less_is_not_enough
+    model: data_freshness
+    given:
+      - input: ref('fct_pitches')
+        format: csv
+        rows: |
+          game_pk,game_date,season
+          1,2026-10-27,2026
+    expect:
+      format: csv
+      rows: |
+        through_date,reaches_last_date
+        2026-10-27,false

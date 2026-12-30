@@ -1,0 +1,50 @@
+version: 2
+
+sources:
+  - name: baw_raw
+    description: Tables that `baw backfill` publishes after every check has passed.
+    schema: baw_raw
+    # The snapshot is static, so its age says nothing. `baw freshness` checks how far it reaches.
+    tables:
+      - name: statcast
+        description: One row per pitch from Baseball Savant, with its 119 source columns.
+      - name: games
+        description: One row per scheduled game from the MLB Stats API.
+      - name: teams
+        description: One row per team and season from the MLB Stats API.
+      - name: players
+        description: One row per player seen in the pitch data, from the MLB Stats API.
+      - name: venues
+        description: One row per ballpark from the MLB Stats API.
+
+models:
+  - name: stg_statcast
+    description: One row per pitch, with clear names, for the source columns that this project uses.
+    columns:
+      - name: pitch_key
+        description: Unique ID of the pitch.
+        data_tests: [unique, not_null]
+  - name: stg_games
+    description: One row per scheduled game.
+    columns:
+      - name: game_pk
+        description: MLB's ID for the game.
+        data_tests: [unique, not_null]
+  - name: stg_teams
+    description: One row per team and season.
+    columns:
+      - name: team_season_key
+        description: Unique ID of the team in a season.
+        data_tests: [unique, not_null]
+  - name: stg_players
+    description: One row per player.
+    columns:
+      - name: player_id
+        description: MLB's ID for the player.
+        data_tests: [unique, not_null]
+  - name: stg_venues
+    description: One row per ballpark.
+    columns:
+      - name: venue_id
+        description: MLB's ID for the ballpark.
+        data_tests: [unique, not_null]

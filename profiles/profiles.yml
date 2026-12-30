@@ -1,0 +1,24 @@
+baw:
+  target: ci
+  outputs:
+    ci:
+      type: duckdb
+      path: "{{ env_var('BAW_DUCKDB_PATH', 'target/ci.duckdb') }}"
+      schema: baw_staging
+      threads: 4
+    dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_DEV') }}"
+      dataset: baw_staging
+      location: US
+      threads: 8
+      maximum_bytes_billed: 107374182400 # 100 GiB
+    prod:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_PROD') }}"
+      dataset: baw_staging
+      location: US
+      threads: 8
+      maximum_bytes_billed: 107374182400 # 100 GiB

@@ -1,0 +1,26 @@
+projects/*
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# dbt and DuckDB
+target/
+logs/
+dbt_packages/
+*.duckdb
+*.duckdb.wal
+
+# Local settings and data
+.env
+.env.*
+!.env.example
+.cache/
+
+# Tooling
+.DS_Store
+.superpowers/

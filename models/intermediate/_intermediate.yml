@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: int_pitch_flags
+    description: One row per pitch, with both teams and what the pitch counts as.
+    columns:
+      - name: pitch_key
+        description: Unique ID of the pitch.
+        data_tests: [unique, not_null]
+  - name: int_plate_appearances
+    description: >
+      One row per official plate appearance. One that ended early, because a runner made the third out
+      or scored the winning run, does not count.
+    columns:
+      - name: plate_appearance_key
+        description: Unique ID of the plate appearance.
+        data_tests: [unique, not_null]

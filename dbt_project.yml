@@ -1,0 +1,36 @@
+name: baw
+version: "0.1.0"
+config-version: 2
+profile: baw
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests/dbt"]
+analysis-paths: ["analyses"]
+flags:
+  send_anonymous_usage_stats: false
+  duckdb_float_as_double: true
+
+vars:
+  # The last date of the published snapshot. The same as SNAPSHOT_THROUGH_DATE in src/baw/config.py.
+  snapshot_through_date: "2026-10-28"
+
+models:
+  baw:
+    # Show descriptions in BigQuery, next to the columns they explain.
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +schema: baw_staging
+      +materialized: view
+    intermediate:
+      +schema: baw_intermediate
+      +materialized: view
+    marts:
+      +schema: baw_analytics
+      +materialized: table
+
+seeds:
+  baw:
+    +schema: baw_intermediate

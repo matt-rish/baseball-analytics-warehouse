@@ -1,0 +1,54 @@
+[project]
+name = "baw"
+version = "0.1.0"
+description = "MLB Statcast analytics warehouse: rebuildable ingestion, dbt star schema, and governed metrics."
+readme = "README.md"
+authors = [{ name = "Matthew Rish" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "google-cloud-bigquery>=3.40,<4",
+    "google-cloud-storage>=3,<4",
+    "pandas>=3,<4",
+    "pyarrow>=27,<28",
+    "pybaseball==2.2.7",
+    "pyyaml>=6,<7",
+    "requests>=2.32,<3",
+    "tenacity>=9,<10",
+    "typer>=0.29,<0.30",
+]
+[project.scripts]
+baw = "baw.cli:app"
+[build-system]
+requires = ["uv_build>=0.11.14,<0.12.0"]
+build-backend = "uv_build"
+[dependency-groups]
+dev = [
+    "dbt-bigquery>=1.12,<1.13",
+    "dbt-core>=1.12,<1.13",
+    "dbt-duckdb>=1.12,<1.13",
+    "duckdb>=2,<3",
+    "mypy>=2.5,<3",
+    "pandas-stubs>=3,<4",
+    "pytest>=9,<10",
+    "ruff>=0.17,<0.18",
+    "types-pyyaml>=6,<7",
+    "types-requests>=2,<3",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["tests/unit"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "pybaseball.*", "google.cloud.*"]
+ignore_missing_imports = true
