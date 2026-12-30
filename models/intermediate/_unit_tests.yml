@@ -82,6 +82,7 @@ unit_tests:
           pitch_key,zone,result_code,launch_speed
           inside,9,B,
           outside,11,B,
+          unused,10,B,
           untracked,,B,
           soft,5,X,94.9
           hard,5,X,95
@@ -97,6 +98,7 @@ unit_tests:
         pitch_key,is_out_of_zone,is_batted_ball,is_hard_hit
         inside,false,false,false
         outside,true,false,false
+        unused,false,false,false
         untracked,false,false,false
         soft,false,true,false
         hard,false,true,true

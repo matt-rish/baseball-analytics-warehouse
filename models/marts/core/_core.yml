@@ -490,7 +490,9 @@ models:
         description: Sentence describing the play.
       - name: is_at_bat
         data_type: bool
-        description: Counts as an official at-bat. Walks, hit batters, sacrifices and interference do not.
+        description: >
+          Counts as an official at-bat. Walks, hit batters, sacrifices, interference and reaching
+          on a defensive shift violation do not.
         constraints: [{type: not_null}]
       - name: is_hit
         data_type: bool

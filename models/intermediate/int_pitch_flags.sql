@@ -19,7 +19,7 @@ select
     d.is_swing,
     d.is_whiff,
     d.is_strike,
-    coalesce(p.zone > 9, false) as is_out_of_zone,
+    coalesce(p.zone in (11, 12, 13, 14), false) as is_out_of_zone,
     -- Catcher's interference can be described as hit_into_play, but Savant does not count it so.
     p.result_code = 'X' as is_batted_ball,
     p.result_code = 'X' and coalesce(p.launch_speed >= 95, false) as is_hard_hit
