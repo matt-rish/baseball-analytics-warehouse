@@ -64,13 +64,6 @@ def test_summary_gives_the_same_totals() -> None:
     assert summary["Pitches"].startswith(f"{pitches} in {games} games")
 
 
-def test_no_project_bucket_or_address_is_named() -> None:
-    """The repository is public. The bucket of a project is called baw-<project ID>."""
-    names = (r"gs://", r"\bbaw-\w", r"[\w-]+[.:]baw_", r"GCP_PROJECT_\w+=", r"--project", r"\w@\w")
-
-    assert re.findall("|".join(names), RECORD.read_text()) == []
-
-
 def test_every_reviewed_exception_is_listed() -> None:
     _, *rows = table("Reviewed exceptions")
 

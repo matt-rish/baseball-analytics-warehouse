@@ -1,4 +1,52 @@
-# Production load, 2021–2026
+# Rebuild production
+
+How to build the whole warehouse from nothing, and the record of doing it.
+
+## Steps
+
+You need the project IDs in `.env` and a signed-in gcloud CLI, as the
+[README](../README.md#run-it-on-google-cloud) describes. Run one command at a time.
+
+```bash
+set -a; source .env; set +a
+
+# 1. Turn on the APIs, and create the datasets and the bucket.
+scripts/cloud/bootstrap.sh prod
+
+# 2. Extract, check and publish every month. This prints a run ID for each month that it loads.
+uv run baw backfill --start 2021-01-01 --end 2026-10-28 --target prod
+uv run baw freshness --target prod
+
+# 3. Check a stored month again. Replace this run ID with one that step 2 printed.
+export RUN_ID=20230801_20230831_20261230t211301z
+uv run baw reconcile --run-id "$RUN_ID" --target prod
+
+# 4. Build and test every model.
+uv run dbt build --profiles-dir profiles --target prod --full-refresh
+
+# 5. Compare the metrics with independent queries on the raw data.
+uv run baw metrics --target prod
+
+# 6. Publish the stored month again. Nothing should change.
+uv run baw replay --run-id "$RUN_ID" --target prod
+```
+
+## Recorded run
+
+These steps were run in production on 2026-12-30, from 18:17 to 18:21 Eastern time, copied from this
+page and from a fresh clone of this repository. The months had been loaded earlier that day, as
+described below, so step 2 skipped them.
+
+| Step | Time | Result |
+| --- | ---: | --- |
+| 1. Set up | 7 s | Five datasets and the bucket: `exists` |
+| 2. Load | 57 s | 70 months: `accepted before, skipped`. Last date 2026-10-28, 4,981,624 pitches |
+| 3. Check a stored month | 22 s | 11 checks passed and one warned about game 717170, a reviewed exception |
+| 4. Build | 1 min 45 s | `PASS=116 WARN=0 ERROR=0 SKIP=0` |
+| 5. Compare the metrics | 8 s | 48 of 48 comparisons passed |
+| 6. Publish the month again | 32 s | `unchanged`, 121,165 pitches, 0 dates changed |
+
+## The load of 2026-12-30
 
 The full snapshot was loaded, built and checked in the production project on 2026-12-30. It holds
 every Statcast pitch from 2021 through 2026-10-28, the end of the 2026 World Series. The counts
@@ -14,23 +62,6 @@ below were read from production.
 | Metrics | All 12 equal the independent queries on the raw data, in all six regular seasons |
 | MLB statistics | Every compared regular-season count is equal, for every batter and team |
 | Replay | One stored month loaded again, nothing changed |
-
-## Commands
-
-With the project IDs in `.env`, as the [README](../README.md) describes:
-
-```bash
-set -a; source .env; set +a
-scripts/cloud/bootstrap.sh prod
-uv run baw backfill --start 2021-01-01 --end 2026-10-28 --target prod
-uv run baw freshness --target prod
-uv run dbt build --profiles-dir profiles --target prod --full-refresh
-uv run baw metrics --target prod
-uv run baw replay --run-id "$RUN_ID" --target prod
-```
-
-`backfill` prints the run ID of each month. `replay` takes one of them, such as
-`20230801_20230831_20261230t211301z`.
 
 The load took about two and a half hours, because it asks Savant for no more than two days at a
 time. If it is interrupted, the same command goes on after the last accepted month. The build takes

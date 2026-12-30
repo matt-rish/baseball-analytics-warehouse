@@ -30,3 +30,4 @@ jobs:
       - run: uv run dbt parse --profiles-dir profiles --target ci
       - run: uv run python tests/ci_warehouse.py target/ci.duckdb
       - run: uv run dbt build --profiles-dir profiles --target ci
+      - run: uv run dbt docs generate --profiles-dir profiles --target ci
