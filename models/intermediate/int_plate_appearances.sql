@@ -43,10 +43,16 @@ select
     p.pitches_thrown,
     p.event,
     p.play_description,
-    -- Savant calls reaching base on an illegal shift an error. It is not an at-bat.
+    -- Savant calls it an error when an illegal shift or a fielder's interference puts the batter on
+    -- base. Neither is an at-bat.
     e.is_at_bat
-        and not (p.event = 'field_error' and coalesce(p.play_description, '') like '%shift violation error%')
-        as is_at_bat,
+        and not (
+            p.event = 'field_error'
+            and (
+                coalesce(p.play_description, '') like '%shift violation error%'
+                or coalesce(p.play_description, '') like '%reaches on an interference error%'
+            )
+        ) as is_at_bat,
     e.is_hit,
     e.is_walk,
     e.is_strikeout,

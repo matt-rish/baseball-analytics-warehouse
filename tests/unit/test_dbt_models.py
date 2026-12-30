@@ -61,7 +61,7 @@ def test_every_game_type_reaches_the_fact(query: Query) -> None:
         "where game_pk != 823500 group by 1"
     )
 
-    assert dict(rows) == {"E": 16, "S": 8, "R": 46, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
+    assert dict(rows) == {"E": 16, "S": 8, "R": 48, "A": 8, "F": 8, "D": 8, "L": 8, "W": 8}
     assert query("select max(game_date)::varchar from baw_analytics.fct_pitches") == [
         ("2026-10-28",)
     ]
@@ -287,7 +287,7 @@ def test_pitch_usage_is_a_share_of_every_pitch(query: Query) -> None:
         "and pitch_type != 'UN' group by 1 order by 1"
     )
 
-    assert rows == [("FF", 45, 48), ("FS", 2, 48), ("SL", 1, 48)]
+    assert rows == [("FF", 47, 50), ("FS", 2, 50), ("SL", 1, 50)]
 
 
 def test_team_game_has_the_official_score(query: Query) -> None:
@@ -310,6 +310,8 @@ def test_official_scoring_rules(query: Query) -> None:
         (1007, "hit_by_pitch", False),
         (1006, "field_error", False),
         (1008, "field_out", True),
+        (1009, "field_error", False),
+        (1010, "field_error", True),
     ]
 
 

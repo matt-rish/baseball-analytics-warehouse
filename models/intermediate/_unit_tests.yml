@@ -219,12 +219,14 @@ unit_tests:
         left with two strikes then walk,2,R
         count not recorded,2,R
 
-  - name: reaching_base_on_a_shift_violation_is_not_an_at_bat
+  - name: reaching_base_on_a_shift_violation_or_interference_is_not_an_at_bat
     model: int_plate_appearances
     given:
       - input: ref('int_pitch_flags')
         rows:
           - {plate_appearance_key: violation, pitch_number: 1, event: field_error, play_description: "The batter reaches on a defensive shift violation error by the second baseman."}
+          - {plate_appearance_key: interference, pitch_number: 1, event: field_error, play_description: "The batter reaches on an interference error by the catcher."}
+          - {plate_appearance_key: interference with a runner, pitch_number: 1, event: field_error, play_description: "The batter reaches on a fielding error by the shortstop. The runner advances to 3rd, on an interference error by the third baseman."}
           - {plate_appearance_key: error, pitch_number: 1, event: field_error, play_description: "The batter reaches on a fielding error by the second baseman."}
           - {plate_appearance_key: no description, pitch_number: 1, event: field_error, play_description: null}
           - {plate_appearance_key: single, pitch_number: 1, event: single, play_description: "The batter singles after a review of a shift violation error."}
@@ -232,6 +234,8 @@ unit_tests:
     expect:
       rows:
         - {plate_appearance_key: violation, is_at_bat: false}
+        - {plate_appearance_key: interference, is_at_bat: false}
+        - {plate_appearance_key: interference with a runner, is_at_bat: true}
         - {plate_appearance_key: error, is_at_bat: true}
         - {plate_appearance_key: no description, is_at_bat: true}
         - {plate_appearance_key: single, is_at_bat: true}

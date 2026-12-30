@@ -9,7 +9,8 @@ select
     r.events not in (
         'walk', 'intent_walk', 'hit_by_pitch', 'catcher_interf', 'sac_fly', 'sac_fly_double_play', 'sac_bunt',
         'sac_bunt_double_play'
-    ) and coalesce(r.des, '') not like '%reaches on a defensive shift violation%' as is_at_bat,
+    ) and coalesce(r.des, '') not like '%reaches on a defensive shift violation%'
+    and coalesce(r.des, '') not like '%reaches on an interference error%' as is_at_bat,
     case r.events when 'single' then 1 when 'double' then 2 when 'triple' then 3 when 'home_run' then 4 else 0 end as bases,
     r.events in ('walk', 'intent_walk', 'hit_by_pitch') as is_free_base,
     r.events in ('sac_fly', 'sac_fly_double_play') as is_sacrifice_fly

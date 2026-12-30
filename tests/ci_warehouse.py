@@ -136,9 +136,13 @@ EVERY_PLAY = [
     [{"description": "ball"}],
 ]
 
-# A pinch hitter strikes out after the first batter left with two strikes, a hit batter whose result
-# Savant left empty, an illegal shift, and a batter who is out for getting in the catcher's way on a
-# ball in the dirt, which Savant marks as in play.
+# In this order:
+# 1. A pinch hitter strikes out after the first batter left with two strikes.
+# 2. A hit batter whose result Savant left empty.
+# 3. An illegal shift.
+# 4. A batter who is out for getting in the catcher's way. Savant marks the pitch as in play.
+# 5. A catcher who gets in the batter's way.
+# 6. A fielder who gets in a runner's way, after an ordinary error.
 SCORING_RULES = [
     [
         {"description": "called_strike", "strikes": "0", "batter": "1004"},
@@ -167,6 +171,23 @@ SCORING_RULES = [
             "batter": "1008",
             "events": "field_out",
             "des": "Player 1008 out on batter interference.",
+        }
+    ],
+    [
+        {
+            "description": "hit_into_play",
+            "batter": "1009",
+            "events": "field_error",
+            "des": "Player 1009 reaches on an interference error by the catcher.",
+        }
+    ],
+    [
+        {
+            "description": "hit_into_play",
+            "batter": "1010",
+            "events": "field_error",
+            "des": "Player 1010 reaches on a fielding error by the shortstop. "
+            "Player 1009 advances to 3rd, on an interference error by the third baseman.",
         }
     ],
 ]
